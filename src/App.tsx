@@ -13,6 +13,7 @@ import {
   Menu,
   Minus,
   Moon,
+  Music,
   Plus,
   Shirt,
   ShoppingBag,
@@ -220,8 +221,21 @@ export default function App() {
 
           <button
             type="button"
+            onClick={() => engineRef.current?.toggleMusic()}
+            className={`flash-btn flex h-9 w-9 items-center justify-center rounded-xl ${
+              hud?.musicMuted ? 'bg-[#f4ead2] text-[#1b1f2a]/45' : 'bg-[#fffdf5] text-[#0e8a7c]'
+            }`}
+            title={hud?.musicMuted ? 'Turn Music On (B)' : 'Turn Music Off (B)'}
+            aria-label={hud?.musicMuted ? 'Enable Music' : 'Disable Music'}
+          >
+            <Music className="h-4 w-4" />
+          </button>
+
+          <button
+            type="button"
             onClick={() => engineRef.current?.toggleMute()}
             className="flash-btn flex h-9 w-9 items-center justify-center rounded-xl bg-[#fffdf5] text-[#1b1f2a]"
+            title={hud?.muted ? 'Unmute All Audio (M)' : 'Mute All Audio (M)'}
             aria-label={hud?.muted ? 'Unmute Sound' : 'Mute Sound'}
           >
             {hud?.muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}

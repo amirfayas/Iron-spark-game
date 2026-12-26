@@ -596,6 +596,7 @@ export function createInitialSave(): PlayerSave {
       creatineTimer: 0,
     },
     muted: false,
+    musicMuted: false,
     soundPack: 1,
   };
 }

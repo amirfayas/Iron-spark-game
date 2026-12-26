@@ -88,6 +88,7 @@ export interface PlayerSave {
   dailyQuests: DailyQuest[];
   buffs: BuffState;
   muted: boolean;
+  musicMuted?: boolean;
   soundPack: number;
 }
 
@@ -272,6 +273,7 @@ export interface HUDState {
   weights: ExerciseWeights;
   buffs: BuffState;
   muted: boolean;
+  musicMuted: boolean;
   hasSave: boolean;
   dailyQuests: DailyQuest[];
   totalReps: number;

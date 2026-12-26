@@ -31,6 +31,12 @@ class SoundEngine {
     }
   }
 
+  getAudioContext(): AudioContext | null {
+    if (typeof window === 'undefined') return null;
+    if (!this.ctx) this.unlock();
+    return this.ctx;
+  }
+
   private getCtx(): AudioContext | null {
     if (this.muted) return null;
     if (!this.ctx) this.unlock();

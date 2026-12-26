@@ -17,6 +17,7 @@ import {
   writeSave,
 } from './data';
 import { drawGymScene } from './gymScene';
+import { music, MusicMood } from './music';
 import {
   AccessoryId,
   CharacterMood,
@@ -121,6 +122,9 @@ export class IronSparkEngine {
     this.save = loaded ?? createInitialSave();
     this.lastPhysiqueStageIdx = getPhysiqueStageInfo(getOverallScore(this.save.muscles)).current.index;
     sound.setMuted(this.save.muted);
+    music.setMasterMuted(this.save.muted);
+    music.setEnabled(!this.save.musicMuted);
+    music.setMood('title');
 
     this.resize();
     window.addEventListener('resize', this.handleResize);
@@ -135,6 +139,7 @@ export class IronSparkEngine {
 
   destroy(): void {
     if (this.rafId !== null) cancelAnimationFrame(this.rafId);
+    music.stop();
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('keydown', this.handleKeyDown);
     this.canvas.removeEventListener('pointerdown', this.handleCanvasPointer);
@@ -161,6 +166,7 @@ export class IronSparkEngine {
 
   startNewGame(): void {
     sound.unlock();
+    music.ensureStarted();
     sound.startGame();
     clearSave();
     this.save = createInitialSave();
@@ -183,6 +189,7 @@ export class IronSparkEngine {
 
   continueGame(): void {
     sound.unlock();
+    music.ensureStarted();
     sound.click();
     this.screen = 'PLAYING';
     this.stageShow = null;
@@ -219,7 +226,24 @@ export class IronSparkEngine {
     const next = !this.save.muted;
     this.save.muted = next;
     sound.setMuted(next);
-    if (!next) sound.click();
+    music.setMasterMuted(next);
+    if (!next) {
+      sound.click();
+      music.ensureStarted();
+    }
+    this.persist();
+    this.emitHud();
+  }
+
+  toggleMusic(): void {
+    sound.unlock();
+    const nextMuted = !this.save.musicMuted;
+    this.save.musicMuted = nextMuted;
+    music.setEnabled(!nextMuted);
+    if (!nextMuted && !this.save.muted) {
+      music.ensureStarted();
+    }
+    sound.click();
     this.persist();
     this.emitHud();
   }
@@ -1012,10 +1036,12 @@ export class IronSparkEngine {
     else if (e.code === 'KeyW') this.sipWater();
     else if (e.code === 'KeyR') this.restNextDay();
     else if (e.code === 'KeyM') this.toggleMute();
+    else if (e.code === 'KeyB') this.toggleMusic();
   };
 
   private handleCanvasPointer = (e: PointerEvent): void => {
     sound.unlock();
+    music.ensureStarted();
     if (this.screen === 'STAGE_SHOW') {
       this.triggerAction();
       return;
@@ -1069,6 +1095,7 @@ export class IronSparkEngine {
       weights: { ...this.save.weights },
       buffs: { ...this.save.buffs },
       muted: this.save.muted,
+      musicMuted: Boolean(this.save.musicMuted),
       hasSave: this.hasSaveOnBoot,
       dailyQuests: this.save.dailyQuests.map((q) => ({ ...q })),
       totalReps: this.save.totalReps,
@@ -1114,6 +1141,19 @@ export class IronSparkEngine {
 
   private update(dt: number): void {
     this.time += dt;
+
+    // Smoothly adapt endless background soundtrack mood to gameplay!
+    const desiredMood: MusicMood =
+      this.screen === 'TITLE_MENU'
+        ? 'title'
+        : this.screen === 'PAUSED'
+        ? 'paused'
+        : this.screen === 'STAGE_SHOW'
+        ? 'show'
+        : this.megaPump
+        ? 'pump'
+        : 'gym';
+    music.setMood(desiredMood);
 
     // Gentle blinking
     this.blinkTimer -= dt;

@@ -88,6 +88,7 @@ function mountStandalone(): void {
       hud.tier.tier,
       Math.round(hud.overall),
       hud.muted,
+      hud.musicMuted,
       hud.totalReps,
       hud.unlockedItems.length,
       hud.equipped.hair,
@@ -139,6 +140,9 @@ function mountStandalone(): void {
     );
     updateBtn.onclick = () => setModal('update');
     actions.appendChild(updateBtn);
+    const musicBtn = el('button', `is-btn ${hud.musicMuted ? '' : 'is-teal'}`, hud.musicMuted ? 'Music Off' : 'Music On');
+    musicBtn.onclick = () => engine.toggleMusic();
+    actions.appendChild(musicBtn);
     const muteBtn = el('button', 'is-btn', hud.muted ? 'Sound Off' : 'Sound On');
     muteBtn.onclick = () => engine.toggleMute();
     actions.appendChild(muteBtn);
