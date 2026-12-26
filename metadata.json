@@ -1,0 +1,6 @@
+{
+  "name": "Iron Spark",
+  "description": "A vibrant Flash-style animated bodybuilding game where you train a skinny rookie into a massive muscular champion with timing workouts, sound effects, gear upgrades, and stage competitions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

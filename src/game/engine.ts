@@ -1,0 +1,1559 @@
+import { sound } from './audio';
+import { drawCharacter } from './character';
+import {
+  clearSave,
+  createInitialSave,
+  EXERCISES,
+  generateDailyQuests,
+  getNextTier,
+  getOverallScore,
+  getTierForOverall,
+  loadSave,
+  QUOTES,
+  SHOP_ITEMS,
+  STAGE_SHOWS,
+  TIERS,
+  writeSave,
+} from './data';
+import { drawGymScene } from './gymScene';
+import {
+  AccessoryId,
+  CharacterMood,
+  CharacterRenderState,
+  ExerciseId,
+  FloatingText,
+  GameScreen,
+  HairStyle,
+  HUDState,
+  Particle,
+  PlayerSave,
+  SpeechBubble,
+  StageShowDef,
+  StageShowState,
+  TierDef,
+  TopStyle,
+} from './types';
+
+const INK = '#1B1F2A';
+
+function pick<T>(arr: T[]): T {
+  return arr[Math.floor(Math.random() * arr.length)];
+}
+
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+export class IronSparkEngine {
+  private canvas: HTMLCanvasElement;
+  private ctx: CanvasRenderingContext2D;
+  private onHud: (hud: HUDState) => void;
+  private rafId: number | null = null;
+  private lastTs = 0;
+  private time = 0;
+  private hudThrottle = 0;
+
+  private w = 1280;
+  private h = 720;
+  private dpr = 1;
+
+  private save: PlayerSave;
+  private hasSaveOnBoot = false;
+  private screen: GameScreen = 'TITLE_MENU';
+
+  private exercise: ExerciseId = 'curls';
+  private pump = 0;
+  private megaPump = false;
+  private megaPumpTimer = 0;
+  private combo = 0;
+  private lowEnergyHint = false;
+  private restingTimer = 0;
+  private lastFeedback = '';
+
+  // Character kinematics & juice
+  private posePhase = 0; // 0..1
+  private poseDir = 1;
+  private poseOverride: 'flex' | 'celebrate' | 'exhausted' | null = null;
+  private poseOverrideTimer = 0;
+  private squashX = 1;
+  private squashY = 1;
+  private screenShake = 0;
+  private repFlash = 0;
+  private coachCheer = 0;
+  private blinkTimer = 2.4;
+  private blinkAmount = 0;
+  private moodOverride: CharacterMood | null = null;
+  private moodTimer = 0;
+
+  // Timing minigame state
+  private meterPos = 0.08;
+  private meterDir = 1;
+  private ringScale = 1.85; // for abs rhythm ring
+  private sprintSpeed = 0; // 0..1 for treadmill
+  private lastSprintSide: 'L' | 'R' | null = null;
+  private sprintRepAccum = 0;
+
+  // Effects
+  private particles: Particle[] = [];
+  private popups: FloatingText[] = [];
+  private nextPopupId = 1;
+  private speech: SpeechBubble | null = null;
+  private tierUpBanner: { tier: TierDef; timer: number } | null = null;
+  private stageShow: StageShowState | null = null;
+  private saveTimer = 0;
+
+  constructor(canvas: HTMLCanvasElement, onHud: (hud: HUDState) => void) {
+    this.canvas = canvas;
+    const context = canvas.getContext('2d');
+    if (!context) {
+      throw new Error('Could not initialize 2D canvas context');
+    }
+    this.ctx = context;
+    this.onHud = onHud;
+
+    const loaded = loadSave();
+    this.hasSaveOnBoot = Boolean(loaded);
+    this.save = loaded ?? createInitialSave();
+    sound.setMuted(this.save.muted);
+
+    this.resize();
+    window.addEventListener('resize', this.handleResize);
+    window.addEventListener('keydown', this.handleKeyDown);
+    this.canvas.addEventListener('pointerdown', this.handleCanvasPointer);
+
+    // Ensure Day 1 baseline snapshot exists after first render tick
+    this.emitHud();
+    this.lastTs = performance.now();
+    this.rafId = requestAnimationFrame(this.loop);
+  }
+
+  destroy(): void {
+    if (this.rafId !== null) cancelAnimationFrame(this.rafId);
+    window.removeEventListener('resize', this.handleResize);
+    window.removeEventListener('keydown', this.handleKeyDown);
+    this.canvas.removeEventListener('pointerdown', this.handleCanvasPointer);
+  }
+
+  private handleResize = (): void => {
+    this.resize();
+  };
+
+  private resize(): void {
+    const parent = this.canvas.parentElement;
+    const rectW = parent ? parent.clientWidth : window.innerWidth;
+    const rectH = parent ? parent.clientHeight : window.innerHeight;
+    this.w = Math.max(320, rectW);
+    this.h = Math.max(320, rectH);
+    this.dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.canvas.width = Math.round(this.w * this.dpr);
+    this.canvas.height = Math.round(this.h * this.dpr);
+    this.canvas.style.width = `${this.w}px`;
+    this.canvas.style.height = `${this.h}px`;
+  }
+
+  // --- PUBLIC CONTROLS ---
+
+  startNewGame(): void {
+    sound.unlock();
+    sound.flex();
+    clearSave();
+    this.save = createInitialSave();
+    this.hasSaveOnBoot = true;
+    this.screen = 'PLAYING';
+    this.exercise = 'curls';
+    this.pump = 0;
+    this.megaPump = false;
+    this.combo = 0;
+    this.stageShow = null;
+    this.tierUpBanner = null;
+    this.poseOverride = 'flex';
+    this.poseOverrideTimer = 0.8;
+    this.captureSnapshot(TIERS[0]);
+    this.say(pick(QUOTES.skinny), 'normal', 2.8);
+    this.persist();
+    this.emitHud();
+  }
+
+  continueGame(): void {
+    sound.unlock();
+    sound.click();
+    this.screen = 'PLAYING';
+    this.stageShow = null;
+    if (this.save.snapshots.length === 0) {
+      const ov = getOverallScore(this.save.muscles);
+      this.captureSnapshot(getTierForOverall(ov));
+    }
+    this.say('Back to the iron! Let’s grow!', 'hype', 2.4);
+    this.emitHud();
+  }
+
+  returnToTitle(): void {
+    sound.click();
+    this.screen = 'TITLE_MENU';
+    this.stageShow = null;
+    this.emitHud();
+  }
+
+  setPaused(paused: boolean): void {
+    if (this.screen === 'STAGE_SHOW' || this.screen === 'TITLE_MENU') return;
+    this.screen = paused ? 'PAUSED' : 'PLAYING';
+    this.emitHud();
+  }
+
+  toggleMute(): void {
+    sound.unlock();
+    const next = !this.save.muted;
+    this.save.muted = next;
+    sound.setMuted(next);
+    if (!next) sound.click();
+    this.persist();
+    this.emitHud();
+  }
+
+  selectExercise(id: ExerciseId): void {
+    if (this.screen !== 'PLAYING') return;
+    sound.unlock();
+    sound.clank(false);
+    this.exercise = id;
+    this.posePhase = 0;
+    this.poseDir = 1;
+    this.meterPos = 0.1;
+    this.meterDir = 1;
+    this.ringScale = 1.85;
+    this.sprintSpeed = 0.18;
+    this.lastSprintSide = null;
+    this.poseOverride = null;
+    this.lastFeedback = EXERCISES[id].mechanicHint;
+    this.emitHud();
+  }
+
+  adjustWeight(delta: number): void {
+    if (this.screen !== 'PLAYING') return;
+    sound.unlock();
+    const cur = this.save.weights[this.exercise];
+    const next = clamp(cur + delta, 1, 6);
+    if (next !== cur) {
+      this.save.weights[this.exercise] = next;
+      sound.clank(next >= 4);
+      if (next >= 5) {
+        this.say(pick(QUOTES.heavy), 'pain', 1.9);
+      }
+      this.persist();
+      this.emitHud();
+    }
+  }
+
+  triggerFlex(): void {
+    sound.unlock();
+    sound.flex();
+    this.poseOverride = 'flex';
+    this.poseOverrideTimer = 1.25;
+    this.moodOverride = 'confident';
+    this.moodTimer = 1.25;
+    this.squashX = 1.12;
+    this.squashY = 0.92;
+    this.spawnBurst(this.w / 2, this.getFloorY() - 140, '#FFE066', 10, 'spark');
+    this.say(pick(QUOTES.flex), 'hype', 2.0);
+    if (this.screen === 'PLAYING') {
+      this.pump = clamp(this.pump + 4, 0, 100);
+      this.checkMegaPump();
+    }
+    this.emitHud();
+  }
+
+  sipWater(): void {
+    sound.unlock();
+    sound.drink();
+    this.save.energy = clamp(this.save.energy + 35, 0, this.save.maxEnergy);
+    this.lowEnergyHint = false;
+    this.moodOverride = 'confident';
+    this.moodTimer = 1.0;
+    this.addPopup(this.w / 2, this.getFloorY() - 220, '+35 ENERGY', '#2E86DE', 1.15);
+    this.spawnBurst(this.w / 2, this.getFloorY() - 175, '#7DD3FC', 8, 'sweat');
+    this.say('Ah! Hydration hits right!', 'normal', 1.8);
+    this.persist();
+    this.emitHud();
+  }
+
+  restNextDay(): void {
+    if (this.screen !== 'PLAYING') return;
+    sound.unlock();
+    sound.rest();
+    this.restingTimer = 1.1;
+    this.save.day += 1;
+    this.save.energy = this.save.maxEnergy;
+    this.pump = Math.max(0, this.pump * 0.25);
+    this.megaPump = false;
+    this.megaPumpTimer = 0;
+    this.combo = 0;
+    this.lowEnergyHint = false;
+    this.save.dailyQuests = generateDailyQuests(this.save.day);
+    this.poseOverride = 'celebrate';
+    this.poseOverrideTimer = 1.1;
+    this.addPopup(this.w / 2, this.getFloorY() - 230, `DAY ${this.save.day}! FULL ENERGY`, '#16B5A3', 1.35, true);
+    this.say(`Day ${this.save.day}: Fresh legs, huge dreams!`, 'hype', 2.4);
+    this.persist();
+    this.emitHud();
+  }
+
+  buyOrEquipItem(itemId: string): { ok: boolean; message: string } {
+    sound.unlock();
+    const item = SHOP_ITEMS.find((i) => i.id === itemId);
+    if (!item) return { ok: false, message: 'Item not found.' };
+
+    // Supplements are repeatable consumables
+    if (item.category === 'supplements') {
+      if (item.price > 0 && this.save.cash < item.price) {
+        sound.miss();
+        return { ok: false, message: 'Not enough cash!' };
+      }
+      this.save.cash -= item.price;
+      sound.drink();
+      if (item.id === 'supp_water') {
+        this.save.energy = clamp(this.save.energy + 35, 0, this.save.maxEnergy);
+        this.addPopup(this.w / 2, this.getFloorY() - 220, '+35 ENERGY', '#2E86DE', 1.2);
+      } else if (item.id === 'supp_protein') {
+        this.save.energy = clamp(this.save.energy + 65, 0, this.save.maxEnergy);
+        this.save.buffs.proteinTimer = Math.max(this.save.buffs.proteinTimer, 30);
+        this.addPopup(this.w / 2, this.getFloorY() - 220, 'PROTEIN BOOST +30%!', '#16B5A3', 1.3, true);
+        this.say('Tastes like chocolate gainz!', 'hype', 2.0);
+      } else if (item.id === 'supp_preworkout') {
+        this.save.energy = this.save.maxEnergy;
+        this.save.buffs.preWorkoutTimer = Math.max(this.save.buffs.preWorkoutTimer, 25);
+        this.pump = clamp(this.pump + 55, 0, 100);
+        this.checkMegaPump();
+        this.addPopup(this.w / 2, this.getFloorY() - 220, 'SPARK OVERDRIVE!', '#F24E3E', 1.35, true);
+        this.say('I CAN HEAR COLORS!!', 'hype', 2.2);
+      } else if (item.id === 'supp_creatine') {
+        this.save.buffs.creatineTimer = Math.max(this.save.buffs.creatineTimer, 50);
+        this.addPopup(this.w / 2, this.getFloorY() - 220, 'CREATINE +60% GROWTH!', '#E5A100', 1.3, true);
+        this.say('Muscles drinking water like sponges!', 'hype', 2.2);
+      }
+      this.lowEnergyHint = false;
+      this.persist();
+      this.emitHud();
+      return { ok: true, message: `Used ${item.name}!` };
+    }
+
+    // Gym upgrades
+    if (item.category === 'gym') {
+      if (this.save.gymUpgrades.includes(item.id)) {
+        return { ok: true, message: 'Already installed!' };
+      }
+      if (this.save.cash < item.price) {
+        sound.miss();
+        return { ok: false, message: 'Need more cash!' };
+      }
+      this.save.cash -= item.price;
+      this.save.gymUpgrades.push(item.id);
+      sound.tierUp();
+      this.spawnConfetti(32);
+      this.addPopup(this.w / 2, this.getFloorY() - 240, `${item.name.toUpperCase()}!`, '#E5A100', 1.35, true);
+      this.persist();
+      this.emitHud();
+      return { ok: true, message: `Upgraded: ${item.name}!` };
+    }
+
+    // Gear & Outfits (buy once, then toggle/equip freely!)
+    const unlocked = this.save.unlockedItems.includes(item.id);
+    if (!unlocked) {
+      if (this.save.cash < item.price) {
+        sound.miss();
+        return { ok: false, message: 'Need more cash!' };
+      }
+      this.save.cash -= item.price;
+      this.save.unlockedItems.push(item.id);
+      sound.cash();
+    } else {
+      sound.equip();
+    }
+
+    if (item.gearSlot === 'hair' && item.gearValue) {
+      this.save.equipped.hair = item.gearValue as HairStyle;
+    } else if (item.gearSlot === 'top' && item.gearValue) {
+      this.save.equipped.top = item.gearValue as TopStyle;
+    } else if (item.gearSlot === 'accessory' && item.gearValue) {
+      const acc = item.gearValue as AccessoryId;
+      const idx = this.save.equipped.accessories.indexOf(acc);
+      if (idx >= 0 && unlocked) {
+        this.save.equipped.accessories.splice(idx, 1);
+      } else if (idx < 0) {
+        this.save.equipped.accessories.push(acc);
+      }
+    }
+
+    this.poseOverride = 'flex';
+    this.poseOverrideTimer = 1.0;
+    this.spawnBurst(this.w / 2, this.getFloorY() - 160, '#FFE066', 12, 'spark');
+    this.persist();
+    this.emitHud();
+    return { ok: true, message: unlocked ? `Updated ${item.name}!` : `Unlocked ${item.name}!` };
+  }
+
+  claimQuest(questId: string): void {
+    const q = this.save.dailyQuests.find((d) => d.id === questId);
+    if (!q || q.claimed || q.progress < q.target) return;
+    sound.unlock();
+    sound.cash();
+    q.claimed = true;
+    this.save.cash += q.rewardCash;
+    this.addPopup(this.w / 2, this.getFloorY() - 250, `+$${q.rewardCash} QUEST!`, '#E5A100', 1.35, true);
+    this.spawnConfetti(18);
+    this.persist();
+    this.emitHud();
+  }
+
+  startStageShow(showId: string): { ok: boolean; message: string } {
+    sound.unlock();
+    const def = STAGE_SHOWS.find((s) => s.id === showId);
+    if (!def) return { ok: false, message: 'Show not found.' };
+    const overall = getOverallScore(this.save.muscles);
+    const tier = getTierForOverall(overall);
+    if (tier.tier < def.requiredTier) {
+      sound.miss();
+      return { ok: false, message: `Reach Tier ${def.requiredTier} first!` };
+    }
+    if (this.save.cash < def.entryFee) {
+      sound.miss();
+      return { ok: false, message: `Need $${def.entryFee} entry fee!` };
+    }
+    this.save.cash -= def.entryFee;
+    sound.crowdCheer();
+    this.screen = 'STAGE_SHOW';
+    this.stageShow = {
+      def,
+      phase: 'INTRO',
+      phaseTimer: 1.5,
+      poseIndex: 0,
+      cuePos: 0.1,
+      cueDir: 1,
+      cueTargetStart: 0.36,
+      cueTargetEnd: 0.64,
+      poseScores: [],
+      judgePaddles: [8, 8, 8, 8],
+      finalScore: 0,
+      won: false,
+      curtainProgress: 0,
+      flashAlpha: 0,
+    };
+    this.say(`Showtime: ${def.name}!`, 'hype', 2.0);
+    this.emitHud();
+    return { ok: true, message: 'Entered stage show!' };
+  }
+
+  exitStageShow(): void {
+    sound.click();
+    this.stageShow = null;
+    this.screen = 'PLAYING';
+    this.emitHud();
+  }
+
+  triggerAction(side?: 'L' | 'R'): void {
+    sound.unlock();
+    if (this.screen === 'STAGE_SHOW' && this.stageShow) {
+      this.handleStageShowAction();
+      return;
+    }
+    if (this.screen !== 'PLAYING') return;
+
+    if (this.restingTimer > 0.1) return;
+
+    if (this.exercise === 'treadmill') {
+      this.handleSprintTap(side);
+      return;
+    }
+
+    const ex = EXERCISES[this.exercise];
+    if (this.save.energy < ex.energyCost) {
+      this.lowEnergyHint = true;
+      sound.miss();
+      this.poseOverride = 'exhausted';
+      this.poseOverrideTimer = 1.0;
+      this.moodOverride = 'dizzy';
+      this.moodTimer = 1.2;
+      this.say(pick(QUOTES.tired), 'pain', 2.0);
+      this.addPopup(this.w / 2, this.getFloorY() - 210, 'LOW ENERGY! DRINK / REST', '#F24E3E', 1.15);
+      this.emitHud();
+      return;
+    }
+
+    // Evaluate timing accuracy!
+    let quality: 'perfect' | 'good' | 'miss' = 'miss';
+    if (this.exercise === 'abs') {
+      const dist = Math.abs(this.ringScale - 1.0);
+      if (dist < 0.21) quality = 'perfect';
+      else if (dist < 0.42) quality = 'good';
+      else quality = 'miss';
+      this.ringScale = 1.92;
+      this.posePhase = 1;
+    } else {
+      const zone = this.getSweetSpot();
+      if (this.meterPos >= zone.start && this.meterPos <= zone.end) {
+        quality = 'perfect';
+      } else if (this.meterPos >= zone.start - 0.12 && this.meterPos <= zone.end + 0.12) {
+        quality = 'good';
+      } else {
+        quality = 'miss';
+      }
+      this.posePhase = quality === 'miss' ? 0.3 : 1;
+      this.poseDir = -1;
+    }
+
+    this.applyWorkoutResult(quality);
+  }
+
+  private handleSprintTap(side?: 'L' | 'R'): void {
+    const ex = EXERCISES.treadmill;
+    if (this.save.energy < 2) {
+      this.lowEnergyHint = true;
+      sound.miss();
+      this.say(pick(QUOTES.tired), 'pain', 1.8);
+      this.emitHud();
+      return;
+    }
+
+    const alternateBonus = side && this.lastSprintSide && side !== this.lastSprintSide ? 1.25 : 1;
+    if (side) this.lastSprintSide = side;
+    sound.footstep(this.lastSprintSide === 'L');
+    this.sprintSpeed = clamp(this.sprintSpeed + 0.16 * alternateBonus, 0, 1);
+    this.save.energy = clamp(this.save.energy - 0.9, 0, this.save.maxEnergy);
+    this.posePhase = (this.posePhase + 0.22) % 1;
+    this.squashX = 1.05;
+    this.squashY = 0.95;
+
+    const inTurbo = this.sprintSpeed >= 0.58 && this.sprintSpeed <= 0.93;
+    this.sprintRepAccum += inTurbo ? 0.55 : 0.28;
+    if (this.sprintRepAccum >= 1) {
+      this.sprintRepAccum -= 1;
+      this.applyWorkoutResult(inTurbo ? 'perfect' : 'good');
+    } else if (inTurbo) {
+      this.spawnBurst(this.w / 2 - 42, this.getFloorY() - 28, '#FFE066', 4, 'spark');
+    }
+    this.emitHud();
+  }
+
+  private applyWorkoutResult(quality: 'perfect' | 'good' | 'miss'): void {
+    const ex = EXERCISES[this.exercise];
+    const weightLevel = this.save.weights[this.exercise];
+    const tierBefore = getTierForOverall(getOverallScore(this.save.muscles)).tier;
+
+    const weightMult = 1 + (weightLevel - 1) * 0.28;
+    const proteinMult = this.save.buffs.proteinTimer > 0 ? 1.3 : 1;
+    const creatineMult = this.save.buffs.creatineTimer > 0 ? 1.6 : 1;
+    const megaMult = this.megaPump ? 2.0 : 1;
+    const rackMult = this.save.gymUpgrades.includes('gym_rack') ? 1.2 : 1;
+    const beltMult =
+      (this.exercise === 'squat' || this.exercise === 'bench') &&
+      this.save.equipped.accessories.includes('lifting_belt')
+        ? 1.1
+        : 1;
+    const sneakersMult =
+      this.exercise === 'treadmill' && this.save.equipped.accessories.includes('power_sneakers') ? 1.15 : 1;
+    const chainMult = this.save.equipped.accessories.includes('gold_chain') ? 1.2 : 1;
+    const coachMult = this.save.gymUpgrades.includes('gym_hype_crew') ? 1.3 : 1;
+    const mirrorPumpMult = this.save.gymUpgrades.includes('gym_mirrors') ? 1.25 : 1;
+
+    if (this.exercise !== 'treadmill') {
+      const energyUse = ex.energyCost * (quality === 'miss' ? 0.65 : 1);
+      this.save.energy = clamp(this.save.energy - energyUse, 0, this.save.maxEnergy);
+    }
+
+    const cx = this.w / 2;
+    const cy = this.getFloorY() - 180;
+
+    if (quality === 'miss') {
+      this.combo = 0;
+      this.pump = Math.max(0, this.pump - 10);
+      this.screenShake = Math.max(this.screenShake, 8);
+      this.squashX = 1.16;
+      this.squashY = 0.86;
+      this.moodOverride = 'strain';
+      this.moodTimer = 0.65;
+      sound.miss();
+      sound.grunt(tierBefore, false);
+      this.addPopup(cx, cy - 30, 'WOBBLE!', '#F24E3E', 1.15);
+      this.spawnBurst(cx, cy + 20, '#7DD3FC', 6, 'sweat');
+      if (Math.random() < 0.45) this.say(pick(QUOTES.miss), 'pain', 1.6);
+      this.lastFeedback = 'Missed the sweet spot — try again!';
+      this.emitHud();
+      return;
+    }
+
+    // HIT! (Good or Perfect)
+    this.save.totalReps += 1;
+    if (quality === 'perfect') {
+      this.save.perfectReps += 1;
+      this.combo += 1;
+      if (this.combo > this.save.bestCombo) this.save.bestCombo = this.combo;
+      sound.perfect(this.combo);
+      sound.grunt(tierBefore, true);
+      if (weightLevel >= 4 && (this.exercise === 'bench' || this.exercise === 'squat')) {
+        sound.heavyThud();
+      }
+      this.repFlash = 1;
+      this.coachCheer = Math.max(this.coachCheer, 1.0);
+      this.screenShake = Math.max(this.screenShake, 5 + weightLevel * 1.4);
+    } else {
+      this.combo = Math.max(1, this.combo);
+      sound.goodRep();
+      sound.grunt(tierBefore, false);
+      this.screenShake = Math.max(this.screenShake, 3);
+    }
+
+    const qMult = quality === 'perfect' ? 1.55 : 1.0;
+    const comboMult = 1 + Math.min(10, this.combo) * 0.05;
+    const totalGainMult = weightMult * proteinMult * creatineMult * megaMult * rackMult * beltMult * qMult * comboMult;
+    const gain = ex.baseGain * totalGainMult * 0.85;
+
+    if (ex.primaryMuscle !== 'stamina') {
+      this.save.muscles[ex.primaryMuscle] = Math.min(115, this.save.muscles[ex.primaryMuscle] + gain);
+    }
+    if (ex.secondaryMuscle) {
+      this.save.muscles[ex.secondaryMuscle] = Math.min(115, this.save.muscles[ex.secondaryMuscle] + gain * 0.42);
+    }
+    if (this.exercise === 'treadmill') {
+      // Cardio permanently expands max stamina slightly!
+      this.save.maxEnergy = Math.min(160, this.save.maxEnergy + (quality === 'perfect' ? 0.6 : 0.3));
+    }
+
+    // Cash reward
+    const cashEarned = Math.round(
+      ex.baseCash * weightMult * qMult * comboMult * sneakersMult * chainMult * coachMult * (this.megaPump ? 1.5 : 1)
+    );
+    this.save.cash += cashEarned;
+
+    // Pump meter
+    const pumpAdd = (quality === 'perfect' ? 15 : 8) * mirrorPumpMult;
+    this.pump = clamp(this.pump + pumpAdd, 0, 100);
+    this.checkMegaPump();
+
+    // Update daily quests
+    this.updateQuestsOnRep(quality === 'perfect', this.exercise);
+
+    // Expressive feedback!
+    this.squashX = quality === 'perfect' ? 0.89 : 0.94;
+    this.squashY = quality === 'perfect' ? 1.14 : 1.07;
+    this.moodOverride = this.megaPump ? 'hyped' : quality === 'perfect' ? 'confident' : 'effort';
+    this.moodTimer = 0.65;
+
+    const label = quality === 'perfect' ? (this.combo >= 4 ? `PERFECT x${this.combo}!` : 'PERFECT!') : 'GOOD REP!';
+    this.addPopup(cx, cy - 38, label, quality === 'perfect' ? '#E5A100' : '#16B5A3', quality === 'perfect' ? 1.32 : 1.05, quality === 'perfect');
+    if (ex.primaryMuscle !== 'stamina') {
+      this.addPopup(cx + 68, cy - 4, `+${gain.toFixed(1)} ${ex.targetLabel.toUpperCase()}`, ex.accentColor, 0.92);
+    }
+    this.addPopup(cx - 72, cy + 4, `+$${cashEarned}`, '#16B5A3', 0.92);
+
+    this.spawnBurst(cx, cy + 16, '#7DD3FC', quality === 'perfect' ? 7 : 4, 'sweat');
+    if (quality === 'perfect') {
+      this.spawnBurst(cx, cy - 10, '#FFE066', 10, 'spark');
+      if (this.megaPump || this.combo % 4 === 0) {
+        this.say(pick(this.megaPump ? QUOTES.megaPump : QUOTES.perfect), 'hype', 1.8);
+      }
+    }
+
+    // Check Tier Up milestone!
+    const newOverall = getOverallScore(this.save.muscles);
+    const tierAfter = getTierForOverall(newOverall);
+    if (tierAfter.tier > tierBefore) {
+      this.save.highestTier = Math.max(this.save.highestTier, tierAfter.tier);
+      this.tierUpBanner = { tier: tierAfter, timer: 3.4 };
+      this.poseOverride = 'celebrate';
+      this.poseOverrideTimer = 2.0;
+      this.moodOverride = 'hyped';
+      this.moodTimer = 2.2;
+      this.screenShake = 14;
+      sound.tierUp();
+      this.spawnConfetti(52);
+      this.captureSnapshot(tierAfter);
+      this.say(tierAfter.quote, 'tier', 3.0);
+    }
+
+    this.lastFeedback = `${label}  +$${cashEarned}`;
+    this.persist();
+    this.emitHud();
+  }
+
+  private checkMegaPump(): void {
+    if (this.pump >= 100 && !this.megaPump) {
+      this.megaPump = true;
+      this.megaPumpTimer = 9.0;
+      sound.megaPump();
+      this.screenShake = 12;
+      this.spawnBurst(this.w / 2, this.getFloorY() - 150, '#FFE066', 24, 'spark');
+      this.addPopup(this.w / 2, this.getFloorY() - 245, 'MEGA PUMP!! 2x GAINS', '#F24E3E', 1.5, true);
+      this.say(pick(QUOTES.megaPump), 'hype', 2.4);
+      for (const q of this.save.dailyQuests) {
+        if (q.type === 'reach_pump' && q.progress < q.target) {
+          q.progress = 1;
+        }
+      }
+    }
+  }
+
+  private updateQuestsOnRep(perfect: boolean, station: ExerciseId): void {
+    for (const q of this.save.dailyQuests) {
+      if (q.claimed || q.progress >= q.target) continue;
+      if (q.type === 'perfect_reps' && perfect) q.progress += 1;
+      if (q.type === 'train_station' && q.station === station) q.progress += 1;
+      if (q.type === 'total_reps') q.progress += 1;
+    }
+  }
+
+  private handleStageShowAction(): void {
+    const s = this.stageShow;
+    if (!s || s.phase !== 'POSE_CUE') return;
+
+    const hitCenter = (s.cueTargetStart + s.cueTargetEnd) / 2;
+    const halfW = (s.cueTargetEnd - s.cueTargetStart) / 2;
+    const dist = Math.abs(s.cuePos - hitCenter);
+    const lightingBonus = this.save.gymUpgrades.includes('gym_lights') ? 1.25 : 1;
+    const overall = getOverallScore(this.save.muscles);
+    const muscleFactor = 4.5 + (overall / 100) * 5.5;
+
+    let timingScore = 0.5;
+    if (dist <= halfW * 0.45) {
+      timingScore = 1.05;
+      sound.perfect(6);
+      this.addPopup(this.w / 2, this.getFloorY() - 230, 'ICONIC POSE!!', '#FFE066', 1.4, true);
+    } else if (dist <= halfW) {
+      timingScore = 0.9;
+      sound.goodRep();
+      this.addPopup(this.w / 2, this.getFloorY() - 230, 'GREAT POSE!', '#16B5A3', 1.2);
+    } else {
+      timingScore = 0.62;
+      sound.miss();
+      this.addPopup(this.w / 2, this.getFloorY() - 230, 'SHAKY FLEX!', '#F24E3E', 1.15);
+    }
+
+    sound.shutter();
+    s.flashAlpha = 0.85;
+    this.squashX = 0.88;
+    this.squashY = 1.15;
+    this.spawnBurst(this.w / 2, this.getFloorY() - 150, '#FFE066', 16, 'spark');
+
+    const poseScore = Math.min(10, Math.round(muscleFactor * timingScore * lightingBonus * 10) / 10);
+    s.poseScores.push(poseScore);
+    s.poseIndex += 1;
+
+    if (s.poseIndex >= 3) {
+      // Compute 4 judge paddles!
+      const avg = s.poseScores.reduce((a, b) => a + b, 0) / 3;
+      const paddles = [
+        clamp(Math.round(avg + (Math.random() - 0.35)), 4, 10),
+        clamp(Math.round(avg + (Math.random() - 0.4)), 4, 10),
+        clamp(Math.round(avg + (Math.random() - 0.25)), 4, 10),
+        clamp(Math.round(avg + (Math.random() - 0.45)), 4, 10),
+      ];
+      s.judgePaddles = paddles;
+      s.finalScore = paddles.reduce((a, b) => a + b, 0);
+      s.won = s.finalScore >= s.def.targetScore;
+      s.phase = 'JUDGING';
+      s.phaseTimer = 1.6;
+      sound.crowdCheer();
+    } else {
+      // Slightly faster next pose cue
+      const width = 0.26 - s.poseIndex * 0.03;
+      const center = 0.35 + Math.random() * 0.3;
+      s.cueTargetStart = center - width / 2;
+      s.cueTargetEnd = center + width / 2;
+      s.cuePos = 0.05;
+      s.cueDir = 1;
+    }
+    this.emitHud();
+  }
+
+  private captureSnapshot(tier: TierDef): void {
+    try {
+      const off = document.createElement('canvas');
+      off.width = 160;
+      off.height = 190;
+      const octx = off.getContext('2d');
+      if (!octx) return;
+      // Warm comic card background
+      octx.fillStyle = '#F4EBD3';
+      octx.fillRect(0, 0, 160, 190);
+      octx.fillStyle = tier.color;
+      octx.globalAlpha = 0.22;
+      octx.beginPath();
+      octx.arc(80, 96, 62, 0, Math.PI * 2);
+      octx.fill();
+      octx.globalAlpha = 1;
+
+      const snapState: CharacterRenderState = {
+        time: 0.4,
+        muscles: { ...this.save.muscles },
+        overall: getOverallScore(this.save.muscles),
+        tier: tier.tier,
+        pose: tier.tier >= 2 ? 'flex' : 'idle',
+        posePhase: 1,
+        stagePoseIndex: 0,
+        mood: tier.tier >= 3 ? 'confident' : 'nervous',
+        pump: tier.tier >= 4 ? 60 : 0,
+        megaPump: tier.tier === 6,
+        sweat: 0,
+        weightRatio: 0,
+        shakeAmount: 0,
+        squashX: 1,
+        squashY: 1,
+        blinkAmount: 0,
+        flush: 0,
+        equipped: { ...this.save.equipped, accessories: [...this.save.equipped.accessories] },
+        hasBeltTrophy: this.save.trophies.some((t) => t.rank === 'Champion'),
+      };
+      drawCharacter(octx, 80, 174, 0.62, snapState);
+      const dataUrl = off.toDataURL('image/png');
+
+      const existing = this.save.snapshots.findIndex((s) => s.tier === tier.tier);
+      const rec = {
+        tier: tier.tier,
+        tierName: tier.name,
+        day: this.save.day,
+        overall: getOverallScore(this.save.muscles),
+        dataUrl,
+      };
+      if (existing >= 0) this.save.snapshots[existing] = rec;
+      else this.save.snapshots.push(rec);
+      this.save.snapshots.sort((a, b) => a.tier - b.tier);
+    } catch {
+      // Ignore offscreen canvas errors
+    }
+  }
+
+  private getSweetSpot(): { start: number; end: number } {
+    const wl = this.save.weights[this.exercise];
+    // Heavier weights narrow the sweet spot slightly for fun risk/reward!
+    const width = Math.max(0.14, 0.24 - (wl - 1) * 0.017);
+    if (this.exercise === 'squat') {
+      return { start: 0.72 - width * 0.5, end: 0.72 + width * 0.5 };
+    }
+    if (this.exercise === 'bench') {
+      return { start: 0.48 - width * 0.5, end: 0.48 + width * 0.5 };
+    }
+    return { start: 0.6 - width * 0.5, end: 0.6 + width * 0.5 };
+  }
+
+  private getFloorY(): number {
+    return Math.round(this.h * 0.8);
+  }
+
+  private say(text: string, tone: SpeechBubble['tone'] = 'normal', duration = 2.0): void {
+    this.speech = { text, life: duration, maxLife: duration, tone };
+  }
+
+  private addPopup(x: number, y: number, text: string, color: string, scale = 1, isStarburst = false): void {
+    this.popups.push({
+      id: this.nextPopupId++,
+      x: x + (Math.random() - 0.5) * 28,
+      y,
+      vx: (Math.random() - 0.5) * 26,
+      vy: isStarburst ? -72 : -58,
+      text,
+      color,
+      scale,
+      life: isStarburst ? 1.1 : 0.88,
+      maxLife: isStarburst ? 1.1 : 0.88,
+      isStarburst,
+    });
+  }
+
+  private spawnBurst(x: number, y: number, color: string, count: number, kind: Particle['kind']): void {
+    for (let i = 0; i < count; i++) {
+      const ang = -Math.PI + Math.random() * Math.PI * 2;
+      const spd = kind === 'sweat' ? 90 + Math.random() * 140 : 100 + Math.random() * 190;
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - (kind === 'sweat' ? 90 : 40),
+        size: kind === 'sweat' ? 5 + Math.random() * 4 : 6 + Math.random() * 6,
+        color,
+        life: 0.55 + Math.random() * 0.35,
+        maxLife: 0.9,
+        kind,
+        rotation: Math.random() * Math.PI,
+        vRot: (Math.random() - 0.5) * 8,
+      });
+    }
+  }
+
+  private spawnConfetti(count: number): void {
+    const colors = ['#F24E3E', '#F7B801', '#16B5A3', '#2E86DE', '#FFFDF5'];
+    for (let i = 0; i < count; i++) {
+      this.particles.push({
+        x: Math.random() * this.w,
+        y: -15 - Math.random() * 60,
+        vx: (Math.random() - 0.5) * 140,
+        vy: 90 + Math.random() * 180,
+        size: 8 + Math.random() * 6,
+        color: colors[i % colors.length],
+        life: 2.2 + Math.random() * 1.4,
+        maxLife: 3.6,
+        kind: 'confetti',
+        rotation: Math.random() * Math.PI,
+        vRot: (Math.random() - 0.5) * 12,
+      });
+    }
+  }
+
+  private handleKeyDown = (e: KeyboardEvent): void => {
+    if (e.repeat) return;
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+    if (e.code === 'Space') {
+      e.preventDefault();
+      if (this.screen === 'TITLE_MENU') {
+        if (this.hasSaveOnBoot) this.continueGame();
+        else this.startNewGame();
+      } else {
+        this.triggerAction();
+      }
+      return;
+    }
+
+    if (this.screen !== 'PLAYING') return;
+
+    if (e.code === 'KeyA' || e.code === 'ArrowLeft') {
+      if (this.exercise === 'treadmill') this.triggerAction('L');
+    } else if (e.code === 'KeyD' || e.code === 'ArrowRight') {
+      if (this.exercise === 'treadmill') this.triggerAction('R');
+    } else if (e.key === '1') this.selectExercise('curls');
+    else if (e.key === '2') this.selectExercise('bench');
+    else if (e.key === '3') this.selectExercise('squat');
+    else if (e.key === '4') this.selectExercise('abs');
+    else if (e.key === '5') this.selectExercise('treadmill');
+    else if (e.code === 'KeyF') this.triggerFlex();
+    else if (e.code === 'KeyW') this.sipWater();
+    else if (e.code === 'KeyR') this.restNextDay();
+    else if (e.code === 'KeyM') this.toggleMute();
+  };
+
+  private handleCanvasPointer = (e: PointerEvent): void => {
+    sound.unlock();
+    if (this.screen === 'STAGE_SHOW') {
+      this.triggerAction();
+      return;
+    }
+    if (this.screen !== 'PLAYING') return;
+
+    const rect = this.canvas.getBoundingClientRect();
+    const px = e.clientX - rect.left;
+    const py = e.clientY - rect.top;
+    // Allow clicking coach on right to hype flex!
+    if (px > this.w * 0.72 && py > this.getFloorY() - 140) {
+      this.triggerFlex();
+      return;
+    }
+    this.triggerAction(px < this.w / 2 ? 'L' : 'R');
+  };
+
+  private persist(): void {
+    writeSave(this.save);
+  }
+
+  private buildHudState(): HUDState {
+    const overall = getOverallScore(this.save.muscles);
+    const tier = getTierForOverall(overall);
+    return {
+      screen: this.screen,
+      day: this.save.day,
+      cash: Math.floor(this.save.cash),
+      energy: Math.round(this.save.energy),
+      maxEnergy: Math.round(this.save.maxEnergy),
+      pump: Math.round(this.pump),
+      megaPump: this.megaPump,
+      combo: this.combo,
+      bestCombo: this.save.bestCombo,
+      muscles: { ...this.save.muscles },
+      overall,
+      tier,
+      nextTier: getNextTier(tier.tier),
+      exercise: this.exercise,
+      weightLevel: this.save.weights[this.exercise],
+      weights: { ...this.save.weights },
+      buffs: { ...this.save.buffs },
+      muted: this.save.muted,
+      hasSave: this.hasSaveOnBoot,
+      dailyQuests: this.save.dailyQuests.map((q) => ({ ...q })),
+      totalReps: this.save.totalReps,
+      perfectReps: this.save.perfectReps,
+      unlockedItems: [...this.save.unlockedItems],
+      equipped: { ...this.save.equipped, accessories: [...this.save.equipped.accessories] },
+      gymUpgrades: [...this.save.gymUpgrades],
+      trophies: [...this.save.trophies],
+      snapshots: [...this.save.snapshots],
+      tierUpBanner: this.tierUpBanner ? { ...this.tierUpBanner } : null,
+      stageShow: this.stageShow
+        ? {
+            active: true,
+            name: this.stageShow.def.name,
+            phase: this.stageShow.phase,
+            poseIndex: this.stageShow.poseIndex,
+            finalScore: this.stageShow.finalScore,
+            targetScore: this.stageShow.def.targetScore,
+            won: this.stageShow.won,
+            prizeCash: this.stageShow.def.prizeCash,
+            rank: this.stageShow.def.rank,
+          }
+        : null,
+      lowEnergyHint: this.lowEnergyHint,
+      restingTimer: this.restingTimer,
+      lastFeedback: this.lastFeedback,
+    };
+  }
+
+  private emitHud(): void {
+    this.onHud(this.buildHudState());
+  }
+
+  // --- MAIN LOOP ---
+
+  private loop = (ts: number): void => {
+    const dt = Math.min(0.05, Math.max(0.001, (ts - this.lastTs) / 1000));
+    this.lastTs = ts;
+    this.update(dt);
+    this.render();
+    this.rafId = requestAnimationFrame(this.loop);
+  };
+
+  private update(dt: number): void {
+    this.time += dt;
+
+    // Gentle blinking
+    this.blinkTimer -= dt;
+    if (this.blinkTimer <= 0) {
+      this.blinkAmount = 1;
+      this.blinkTimer = 2.2 + Math.random() * 2.8;
+    } else if (this.blinkAmount > 0) {
+      this.blinkAmount = Math.max(0, this.blinkAmount - dt * 8);
+    }
+
+    // Spring squash & stretch back to (1, 1)
+    this.squashX += (1 - this.squashX) * Math.min(1, dt * 12);
+    this.squashY += (1 - this.squashY) * Math.min(1, dt * 12);
+    this.screenShake = Math.max(0, this.screenShake - dt * 36);
+    this.repFlash = Math.max(0, this.repFlash - dt * 3.8);
+    this.coachCheer = Math.max(0, this.coachCheer - dt * 0.9);
+    this.restingTimer = Math.max(0, this.restingTimer - dt);
+
+    if (this.poseOverrideTimer > 0) {
+      this.poseOverrideTimer -= dt;
+      if (this.poseOverrideTimer <= 0) this.poseOverride = null;
+    }
+    if (this.moodTimer > 0) {
+      this.moodTimer -= dt;
+      if (this.moodTimer <= 0) this.moodOverride = null;
+    }
+    if (this.speech) {
+      this.speech.life -= dt;
+      if (this.speech.life <= 0) this.speech = null;
+    }
+    if (this.tierUpBanner) {
+      this.tierUpBanner.timer -= dt;
+      if (this.tierUpBanner.timer <= 0) this.tierUpBanner = null;
+    }
+
+    if (this.screen === 'PLAYING') {
+      // Buff timers
+      this.save.buffs.proteinTimer = Math.max(0, this.save.buffs.proteinTimer - dt);
+      this.save.buffs.preWorkoutTimer = Math.max(0, this.save.buffs.preWorkoutTimer - dt);
+      this.save.buffs.creatineTimer = Math.max(0, this.save.buffs.creatineTimer - dt);
+
+      // Gentle energy recovery when pre-workout is active
+      if (this.save.buffs.preWorkoutTimer > 0) {
+        this.save.energy = clamp(this.save.energy + dt * 4.2, 0, this.save.maxEnergy);
+      }
+
+      // Mega Pump countdown
+      if (this.megaPump) {
+        this.megaPumpTimer -= dt;
+        this.pump = Math.max(0, (this.megaPumpTimer / 9.0) * 100);
+        if (this.megaPumpTimer <= 0) {
+          this.megaPump = false;
+          this.pump = 25;
+        }
+      } else {
+        this.pump = Math.max(0, this.pump - dt * 2.1);
+      }
+
+      // Exercise timing progression
+      const speedBoost = this.save.buffs.preWorkoutTimer > 0 ? 1.38 : 1;
+      const wl = this.save.weights[this.exercise];
+      const baseSpeed = (0.72 + (wl - 1) * 0.1) * speedBoost;
+
+      if (this.exercise === 'treadmill') {
+        this.sprintSpeed = Math.max(0.12, this.sprintSpeed - dt * 0.24);
+        this.posePhase = (this.posePhase + dt * (1.2 + this.sprintSpeed * 3.8)) % 1;
+      } else if (this.exercise === 'abs') {
+        this.ringScale -= dt * (0.95 + (wl - 1) * 0.11) * speedBoost;
+        this.posePhase = Math.max(0, this.posePhase - dt * 2.8);
+        if (this.ringScale <= 0.48) {
+          this.ringScale = 1.9;
+        }
+      } else {
+        this.meterPos += this.meterDir * dt * baseSpeed;
+        if (this.meterPos >= 1) {
+          this.meterPos = 1;
+          this.meterDir = -1;
+        } else if (this.meterPos <= 0) {
+          this.meterPos = 0;
+          this.meterDir = 1;
+        }
+        // Smoothly drive animation phase toward meter or decay after rep
+        this.posePhase += ((this.exercise === 'bench' ? 1 - this.meterPos : this.meterPos) - this.posePhase) * Math.min(1, dt * 10);
+      }
+    }
+
+    // Stage show updates
+    if (this.stageShow) {
+      const s = this.stageShow;
+      s.curtainProgress = clamp(s.curtainProgress + dt * 1.9, 0, 1);
+      s.flashAlpha = Math.max(0, s.flashAlpha - dt * 2.6);
+      if (s.phase === 'INTRO') {
+        s.phaseTimer -= dt;
+        if (s.phaseTimer <= 0) {
+          s.phase = 'POSE_CUE';
+          this.emitHud();
+        }
+      } else if (s.phase === 'POSE_CUE') {
+        const speed = 1.05 + s.poseIndex * 0.22;
+        s.cuePos += s.cueDir * dt * speed;
+        if (s.cuePos >= 1) {
+          s.cuePos = 1;
+          s.cueDir = -1;
+        } else if (s.cuePos <= 0) {
+          s.cuePos = 0;
+          s.cueDir = 1;
+        }
+      } else if (s.phase === 'JUDGING') {
+        s.phaseTimer -= dt;
+        if (s.phaseTimer <= 0) {
+          s.phase = 'RESULT';
+          if (s.won) {
+            this.save.cash += s.def.prizeCash;
+            this.save.trophies.push({
+              id: s.def.id,
+              name: s.def.name,
+              rank: s.def.rank,
+              score: s.finalScore,
+              day: this.save.day,
+              wonAt: Date.now(),
+            });
+            sound.tierUp();
+            this.spawnConfetti(60);
+            this.say(`WE WON ${s.def.name.toUpperCase()}!!`, 'tier', 3.0);
+          } else {
+            sound.miss();
+            this.say('So close! More iron and we crush next show!', 'pain', 2.6);
+          }
+          this.persist();
+          this.emitHud();
+        }
+      }
+    }
+
+    // Particles & floating texts
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.life -= dt;
+      if (p.life <= 0) {
+        this.particles.splice(i, 1);
+        continue;
+      }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.rotation += p.vRot * dt;
+      if (p.kind === 'sweat') p.vy += 420 * dt;
+      else if (p.kind === 'confetti') p.vx += Math.sin(this.time * 6 + i) * 40 * dt;
+    }
+
+    for (let i = this.popups.length - 1; i >= 0; i--) {
+      const f = this.popups[i];
+      f.life -= dt;
+      if (f.life <= 0) {
+        this.popups.splice(i, 1);
+        continue;
+      }
+      f.x += f.vx * dt;
+      f.y += f.vy * dt;
+      f.vy *= 0.94;
+    }
+
+    // Periodic autosave
+    this.saveTimer += dt;
+    if (this.saveTimer >= 8) {
+      this.saveTimer = 0;
+      if (this.screen === 'PLAYING') this.persist();
+    }
+
+    // Throttled HUD update for smooth meters
+    this.hudThrottle += dt;
+    if (this.hudThrottle >= 0.08) {
+      this.hudThrottle = 0;
+      this.emitHud();
+    }
+  }
+
+  private render(): void {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.scale(this.dpr, this.dpr);
+
+    // Camera micro-shake on heavy reps
+    const sx = this.screenShake > 0 ? (Math.random() - 0.5) * this.screenShake : 0;
+    const sy = this.screenShake > 0 ? (Math.random() - 0.5) * this.screenShake : 0;
+    ctx.translate(sx, sy);
+
+    const floorY = this.getFloorY();
+    const overall = getOverallScore(this.save.muscles);
+    const tier = getTierForOverall(overall);
+
+    drawGymScene(ctx, {
+      w: this.w,
+      h: this.h,
+      time: this.time,
+      floorY,
+      tier: tier.tier,
+      day: this.save.day,
+      overall,
+      combo: this.combo,
+      megaPump: this.megaPump,
+      gymUpgrades: this.save.gymUpgrades,
+      coachCheer: this.coachCheer,
+      stageShow: this.stageShow,
+    });
+
+    // Determine character pose & mood
+    const energyRatio = this.save.energy / this.save.maxEnergy;
+    let pose: CharacterRenderState['pose'] = this.exercise;
+    if (this.screen === 'TITLE_MENU') pose = tier.tier >= 3 ? 'flex' : 'idle';
+    else if (this.stageShow) {
+      pose = this.stageShow.phase === 'RESULT' ? (this.stageShow.won ? 'celebrate' : 'exhausted') : 'stage_pose';
+    } else if (this.poseOverride) {
+      pose = this.poseOverride;
+    } else if (energyRatio < 0.14) {
+      pose = 'exhausted';
+    }
+
+    let mood: CharacterMood = 'idle';
+    if (this.moodOverride) mood = this.moodOverride;
+    else if (this.megaPump) mood = 'hyped';
+    else if (energyRatio < 0.18) mood = 'tired';
+    else if (tier.tier <= 1 && this.screen === 'PLAYING') mood = 'nervous';
+    else if (tier.tier >= 4) mood = 'confident';
+
+    const wl = this.save.weights[this.exercise];
+    const weightRatio = (wl - 1) / 5;
+    const charScale = clamp(Math.min(this.w / 1050, this.h / 590), 0.78, 1.24);
+
+    const charState: CharacterRenderState = {
+      time: this.time,
+      muscles: this.save.muscles,
+      overall,
+      tier: tier.tier,
+      pose,
+      posePhase: this.posePhase,
+      stagePoseIndex: this.stageShow ? this.stageShow.poseIndex % 3 : 0,
+      mood,
+      pump: this.pump,
+      megaPump: this.megaPump,
+      sweat: clamp(1 - energyRatio + (this.pump / 100) * 0.5, 0, 1),
+      weightRatio,
+      shakeAmount: this.screen === 'PLAYING' && this.exercise !== 'treadmill' && energyRatio < 0.35 ? 0.55 : wl >= 5 && this.posePhase > 0.6 ? 0.4 : 0,
+      squashX: this.squashX,
+      squashY: this.squashY,
+      blinkAmount: this.blinkAmount,
+      flush: clamp((this.pump / 100) * 0.7 + (wl >= 5 ? 0.3 : 0), 0, 1),
+      equipped: this.save.equipped,
+      hasBeltTrophy: this.save.trophies.some((t) => t.rank === 'Champion'),
+      repFlash: this.repFlash,
+    };
+
+    drawCharacter(ctx, this.w / 2, floorY + 18, charScale, charState);
+
+    // Draw interactive timing meter right in the active gym viewport!
+    if (this.screen === 'PLAYING') {
+      this.drawExerciseMeter(ctx, floorY, charScale);
+    } else if (this.screen === 'STAGE_SHOW' && this.stageShow?.phase === 'POSE_CUE') {
+      this.drawStageCueMeter(ctx, floorY, this.stageShow);
+    }
+
+    // Speech bubble above Ned
+    if (this.speech) {
+      this.drawSpeechBubble(ctx, this.w / 2, floorY - 295 * charScale, this.speech);
+    }
+
+    // Particles
+    this.drawParticles(ctx);
+
+    // Floating comic popups
+    this.drawPopups(ctx);
+
+    ctx.restore();
+  }
+
+  private drawExerciseMeter(ctx: CanvasRenderingContext2D, floorY: number, charScale: number): void {
+    const cx = this.w / 2;
+
+    if (this.exercise === 'abs') {
+      // Shrinking Rhythm Ring above character
+      const ry = Math.max(125, floorY - 205 * charScale);
+      ctx.save();
+      ctx.translate(cx, ry);
+
+      // Outer backing disk
+      ctx.fillStyle = 'rgba(255,253,245,0.68)';
+      ctx.beginPath();
+      ctx.arc(0, 0, 44, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Target gold ring
+      ctx.strokeStyle = '#E5A100';
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.arc(0, 0, 36, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 41, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Shrinking timing ring!
+      const inSweet = Math.abs(this.ringScale - 1.0) < 0.21;
+      ctx.strokeStyle = inSweet ? '#16B5A3' : '#F24E3E';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(0, 0, 36 * this.ringScale, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = INK;
+      ctx.font = '800 13px "Barlow Condensed", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('TAP!', 0, 5);
+      ctx.restore();
+      return;
+    }
+
+    if (this.exercise === 'treadmill') {
+      // Horizontal Turbo Speed Bar
+      const bw = Math.min(340, this.w * 0.42);
+      const bh = 26;
+      const bx = cx - bw / 2;
+      const by = Math.max(82, floorY - 320 * charScale);
+      ctx.save();
+      ctx.fillStyle = '#FFFDF5';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, bw, bh, 13);
+      ctx.fill();
+      ctx.stroke();
+
+      // Turbo Gold Zone (58% - 93%)
+      ctx.fillStyle = '#F7B801';
+      ctx.beginPath();
+      ctx.roundRect(bx + bw * 0.58, by + 3, bw * 0.35, bh - 6, 8);
+      ctx.fill();
+
+      // Current speed fill
+      ctx.fillStyle = this.sprintSpeed >= 0.58 ? '#16B5A3' : '#2E86DE';
+      ctx.beginPath();
+      ctx.roundRect(bx + 3, by + 3, Math.max(12, (bw - 6) * this.sprintSpeed), bh - 6, 10);
+      ctx.fill();
+
+      ctx.fillStyle = INK;
+      ctx.font = '800 13px "Barlow Condensed", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('TURBO ZONE  ·  TAP A / D OR CLICK!', cx, by - 8);
+      ctx.restore();
+      return;
+    }
+
+    // Vertical Sweet-Spot Bar beside character (curls, bench, squat)
+    const barW = 28;
+    const barH = Math.min(220, this.h * 0.34);
+    const bx = Math.min(this.w - 64, cx + 162 * charScale);
+    const by = floorY - barH - 46;
+    const zone = this.getSweetSpot();
+
+    ctx.save();
+    // Hard offset comic shadow
+    ctx.fillStyle = INK;
+    ctx.beginPath();
+    ctx.roundRect(bx + 4, by + 4, barW, barH, 14);
+    ctx.fill();
+
+    // Cream track
+    ctx.fillStyle = '#FFFDF5';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, barW, barH, 14);
+    ctx.fill();
+    ctx.stroke();
+
+    // Good (Teal) wider zone
+    const gStart = clamp(zone.start - 0.12, 0, 1);
+    const gEnd = clamp(zone.end + 0.12, 0, 1);
+    ctx.fillStyle = '#99E9E0';
+    ctx.fillRect(bx + 4, by + (1 - gEnd) * barH, barW - 8, (gEnd - gStart) * barH);
+
+    // Perfect (Gold) sweet spot!
+    ctx.fillStyle = '#F7B801';
+    ctx.fillRect(bx + 4, by + (1 - zone.end) * barH, barW - 8, (zone.end - zone.start) * barH);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(bx + 4, by + (1 - zone.end) * barH, barW - 8, (zone.end - zone.start) * barH);
+
+    // Moving needle marker
+    const ny = by + (1 - this.meterPos) * barH;
+    const inPerf = this.meterPos >= zone.start && this.meterPos <= zone.end;
+    ctx.fillStyle = inPerf ? '#16B5A3' : '#F24E3E';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(bx - 10, ny - 8, barW + 20, 16, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    // Label
+    ctx.fillStyle = '#FFFDF5';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 4;
+    ctx.font = '800 15px "Barlow Condensed", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.strokeText('SPACE', bx + barW / 2, by - 12);
+    ctx.fillText('SPACE', bx + barW / 2, by - 12);
+    ctx.restore();
+  }
+
+  private drawStageCueMeter(ctx: CanvasRenderingContext2D, floorY: number, s: StageShowState): void {
+    const bw = Math.min(420, this.w * 0.56);
+    const bh = 30;
+    const bx = this.w / 2 - bw / 2;
+    const by = Math.max(76, floorY - 340);
+
+    ctx.save();
+    ctx.fillStyle = '#FFFDF5';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, bw, bh, 14);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#F7B801';
+    ctx.fillRect(bx + s.cueTargetStart * bw, by + 3, (s.cueTargetEnd - s.cueTargetStart) * bw, bh - 6);
+
+    const mx = bx + s.cuePos * bw;
+    ctx.fillStyle = '#F24E3E';
+    ctx.beginPath();
+    ctx.roundRect(mx - 8, by - 8, 16, bh + 16, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#FFFDF5';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 4;
+    ctx.font = '800 22px "Barlow Condensed", sans-serif';
+    ctx.textAlign = 'center';
+    const label = `POSE ${s.poseIndex + 1}/3  ·  STRIKE IT!`;
+    ctx.strokeText(label, this.w / 2, by - 16);
+    ctx.fillText(label, this.w / 2, by - 16);
+    ctx.restore();
+  }
+
+  private drawSpeechBubble(ctx: CanvasRenderingContext2D, x: number, y: number, b: SpeechBubble): void {
+    const alpha = Math.min(1, b.life * 2.5);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.font = '700 15px "Plus Jakarta Sans", sans-serif';
+    const textW = ctx.measureText(b.text).width;
+    const padX = 16;
+    const bw = Math.max(96, textW + padX * 2);
+    const bh = 38;
+    const bx = clamp(x - bw / 2, 16, this.w - bw - 16);
+    const by = Math.max(18, y);
+
+    ctx.fillStyle = b.tone === 'tier' ? '#FFE066' : b.tone === 'hype' ? '#FFF5D6' : '#FFFDF5';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, bw, bh, 14);
+    ctx.fill();
+    ctx.stroke();
+
+    // Tail triangle
+    const tailX = clamp(x, bx + 20, bx + bw - 20);
+    ctx.beginPath();
+    ctx.moveTo(tailX - 8, by + bh - 1);
+    ctx.lineTo(tailX, by + bh + 11);
+    ctx.lineTo(tailX + 8, by + bh - 1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Cover seam line
+    ctx.fillStyle = b.tone === 'tier' ? '#FFE066' : b.tone === 'hype' ? '#FFF5D6' : '#FFFDF5';
+    ctx.fillRect(tailX - 7, by + bh - 4, 14, 5);
+
+    ctx.fillStyle = INK;
+    ctx.textAlign = 'center';
+    ctx.fillText(b.text, bx + bw / 2, by + 24);
+    ctx.restore();
+  }
+
+  private drawParticles(ctx: CanvasRenderingContext2D): void {
+    for (const p of this.particles) {
+      const alpha = Math.max(0, p.life / p.maxLife);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rotation);
+      ctx.fillStyle = p.color;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.6;
+      if (p.kind === 'sweat') {
+        ctx.beginPath();
+        ctx.arc(0, 0, p.size * 0.55, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else if (p.kind === 'confetti') {
+        ctx.fillRect(-p.size * 0.6, -p.size * 0.3, p.size * 1.2, p.size * 0.6);
+        ctx.strokeRect(-p.size * 0.6, -p.size * 0.3, p.size * 1.2, p.size * 0.6);
+      } else {
+        ctx.beginPath();
+        ctx.moveTo(0, -p.size);
+        ctx.quadraticCurveTo(0, 0, p.size, 0);
+        ctx.quadraticCurveTo(0, 0, 0, p.size);
+        ctx.quadraticCurveTo(0, 0, -p.size, 0);
+        ctx.quadraticCurveTo(0, 0, 0, -p.size);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  private drawPopups(ctx: CanvasRenderingContext2D): void {
+    for (const f of this.popups) {
+      const alpha = Math.min(1, (f.life / f.maxLife) * 1.6);
+      const pop = f.life > f.maxLife - 0.12 ? 1.2 : 1.0;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(f.x, f.y);
+      ctx.scale(f.scale * pop, f.scale * pop);
+      ctx.font = '800 26px "Barlow Condensed", "Impact", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 5;
+      ctx.lineJoin = 'round';
+      ctx.strokeText(f.text, 0, 0);
+      ctx.fillStyle = f.color;
+      ctx.fillText(f.text, 0, 0);
+      ctx.restore();
+    }
+  }
+}
