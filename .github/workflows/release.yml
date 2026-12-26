@@ -1,0 +1,60 @@
+name: Build & Release Standalone PC File
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'src/**'
+      - 'scripts/**'
+      - 'public/IronSpark-Standalone.html'
+      - 'version.json'
+      - 'package.json'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release-standalone:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Read version from version.json
+        id: meta
+        run: |
+          VERSION=$(node -p "require('./version.json').version")
+          NOTES=$(node -p "require('./version.json').notes || 'Updated Iron Spark standalone PC build.'")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+          {
+            echo "notes<<EOF"
+            echo "$NOTES"
+            echo ""
+            echo "Download \`IronSpark-Standalone.html\` below and double-click to play offline on any PC. Your saved progress carries over automatically in your browser."
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build single-file standalone PC HTML
+        run: npm run build:standalone
+
+      - name: Publish GitHub Release with downloadable standalone file
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: Iron Spark ${{ steps.meta.outputs.tag }}
+          body: ${{ steps.meta.outputs.notes }}
+          make_latest: "true"
+          files: |
+            public/IronSpark-Standalone.html
+            version.json

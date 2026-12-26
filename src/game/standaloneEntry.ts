@@ -1,6 +1,8 @@
 import { EXERCISE_ORDER, EXERCISES, SHOP_ITEMS, STAGE_SHOWS } from './data';
 import { IronSparkEngine } from './engine';
 import { HUDState } from './types';
+import { checkForGitHubUpdate, downloadFileFromUrl, UpdateCheckResult } from './updater';
+import { APP_VERSION, GITHUB_RELEASES_URL } from './version';
 
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -30,17 +32,25 @@ function mountStandalone(): void {
   root.appendChild(dock);
   document.body.appendChild(root);
 
-  let modal: 'none' | 'shop' | 'stats' | 'show' = 'none';
+  let modal: 'none' | 'shop' | 'stats' | 'show' | 'update' = 'none';
   let shopTab: 'supplements' | 'gear' | 'gym' = 'supplements';
   let lastHud: HUDState | null = null;
   let lastRenderedKey = '';
+  let updateResult: UpdateCheckResult | null = null;
+  let checkingUpdate = false;
 
   const engine = new IronSparkEngine(canvas, (hud) => {
     lastHud = hud;
     renderUI(hud);
   });
 
-  function setModal(next: 'none' | 'shop' | 'stats' | 'show'): void {
+  // Check GitHub quietly on boot
+  void checkForGitHubUpdate().then((res) => {
+    updateResult = res;
+    if (lastHud && res.status === 'update-available') renderUI(lastHud, true);
+  });
+
+  function setModal(next: 'none' | 'shop' | 'stats' | 'show' | 'update'): void {
     modal = next;
     engine.setPaused(next !== 'none');
     if (lastHud) renderUI(lastHud, true);
@@ -105,6 +115,15 @@ function mountStandalone(): void {
       showBtn.onclick = () => setModal('show');
       actions.append(shopBtn, statsBtn, showBtn);
     }
+    const updateBtn = el(
+      'button',
+      `is-btn ${updateResult?.status === 'update-available' ? 'is-gold' : ''}`,
+      updateResult?.status === 'update-available'
+        ? `Update v${updateResult.latestVersion}`
+        : `v${APP_VERSION}`
+    );
+    updateBtn.onclick = () => setModal('update');
+    actions.appendChild(updateBtn);
     const muteBtn = el('button', 'is-btn', hud.muted ? 'Sound Off' : 'Sound On');
     muteBtn.onclick = () => engine.toggleMute();
     actions.appendChild(muteBtn);
@@ -161,7 +180,13 @@ function mountStandalone(): void {
       box.onclick = (e) => e.stopPropagation();
 
       const head = el('div', 'is-modal-head');
-      head.appendChild(el('h2', '', modal === 'shop' ? `Gym Shop · $${hud.cash}` : modal === 'stats' ? 'Progress & Quests' : 'Stage Shows'));
+      const titleMap: Record<typeof modal, string> = {
+        shop: `Gym Shop · $${hud.cash}`,
+        stats: 'Progress & Quests',
+        show: 'Stage Shows',
+        update: `GitHub Updates (v${APP_VERSION})`,
+      };
+      head.appendChild(el('h2', '', titleMap[modal]));
       const close = el('button', 'is-btn', 'Close');
       close.onclick = () => setModal('none');
       head.appendChild(close);
@@ -260,6 +285,51 @@ function mountStandalone(): void {
           grid.appendChild(card);
         });
         box.appendChild(grid);
+      } else if (modal === 'update') {
+        const body = el('div', 'is-stats-modal');
+        const msg =
+          updateResult?.status === 'update-available'
+            ? `New version v${updateResult.latestVersion} is available! ${updateResult.notes ?? ''}`
+            : updateResult?.status === 'up-to-date'
+            ? `You are playing the latest version (v${updateResult.latestVersion}).`
+            : updateResult?.status === 'offline'
+            ? updateResult.message
+            : 'Check GitHub for the newest standalone PC build. Your saved progress stays safe in your browser.';
+        body.appendChild(el('p', 'is-summary', msg));
+
+        const row = el('div', 'is-row');
+        const checkBtn = el('button', 'is-btn', checkingUpdate ? 'Checking...' : 'Check for Updates');
+        checkBtn.disabled = checkingUpdate;
+        checkBtn.onclick = () => {
+          checkingUpdate = true;
+          renderUI(hud, true);
+          void checkForGitHubUpdate().then((res) => {
+            updateResult = res;
+            checkingUpdate = false;
+            if (lastHud) renderUI(lastHud, true);
+          });
+        };
+        row.appendChild(checkBtn);
+
+        if (updateResult?.status === 'update-available') {
+          const dl = el('button', 'is-btn is-teal', `Download v${updateResult.latestVersion}`);
+          dl.onclick = () => {
+            if (updateResult?.status === 'update-available') {
+              void downloadFileFromUrl(updateResult.rawUrl, `IronSpark-v${updateResult.latestVersion}.html`);
+            }
+          };
+          row.appendChild(dl);
+        }
+
+        const relLink = el('a', 'is-btn is-gold', 'Open GitHub Releases');
+        relLink.href = GITHUB_RELEASES_URL;
+        relLink.target = '_blank';
+        relLink.rel = 'noopener noreferrer';
+        relLink.style.textDecoration = 'none';
+        row.appendChild(relLink);
+
+        body.appendChild(row);
+        box.appendChild(body);
       }
 
       backdrop.appendChild(box);

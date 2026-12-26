@@ -28,6 +28,7 @@ import { StageShowModal } from './components/StageShowModal';
 import { EXERCISE_ORDER, EXERCISES } from './game/data';
 import { IronSparkEngine } from './game/engine';
 import { HUDState } from './game/types';
+import { checkForGitHubUpdate, UpdateCheckResult } from './game/updater';
 
 type ActiveModal = 'none' | 'shop' | 'progress' | 'show' | 'menu';
 
@@ -37,6 +38,7 @@ export default function App() {
   const [hud, setHud] = useState<HUDState | null>(null);
   const [modal, setModal] = useState<ActiveModal>('none');
   const [downloadToast, setDownloadToast] = useState<string | null>(null);
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -55,6 +57,19 @@ export default function App() {
   useEffect(() => {
     engineRef.current?.setPaused(modal !== 'none');
   }, [modal]);
+
+  // Quietly check GitHub for a newer release once on boot
+  useEffect(() => {
+    let active = true;
+    void checkForGitHubUpdate().then((res) => {
+      if (active && res.status === 'update-available') {
+        setUpdateInfo(res);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleDownloadStandalone = useCallback(async () => {
     try {
@@ -182,6 +197,16 @@ export default function App() {
                 Show
               </button>
             </>
+          )}
+
+          {updateInfo?.status === 'update-available' && (
+            <button
+              type="button"
+              onClick={() => setModal('menu')}
+              className="flash-btn whitespace-nowrap rounded-xl bg-[#f7b801] px-2.5 py-1.5 text-xs font-extrabold text-[#1b1f2a]"
+            >
+              Update v{updateInfo.latestVersion}
+            </button>
           )}
 
           <button
@@ -498,6 +523,7 @@ export default function App() {
       {hud && modal === 'menu' && (
         <MenuModal
           hud={hud}
+          initialUpdateState={updateInfo}
           onToggleMute={() => engineRef.current?.toggleMute()}
           onDownloadStandalone={handleDownloadStandalone}
           onReturnTitle={() => engineRef.current?.returnToTitle()}

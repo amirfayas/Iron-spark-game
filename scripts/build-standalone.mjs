@@ -5,6 +5,8 @@ import esbuild from 'esbuild';
 const root = process.cwd();
 const outDir = path.join(root, 'public');
 const outFile = path.join(outDir, 'IronSpark-Standalone.html');
+const manifest = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
+const version = manifest.version || '1.0.0';
 
 fs.mkdirSync(outDir, { recursive: true });
 
@@ -24,7 +26,7 @@ const html = `<!doctype html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Iron Spark — Standalone Edition</title>
+  <title>Iron Spark v${version} — Standalone PC Edition</title>
   <style>
     * { box-sizing: border-box; user-select: none; }
     html, body {
