@@ -118,6 +118,44 @@ const html = `<!doctype html>
     .is-snaps { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; margin-top: 12px; }
     .is-snap { border: 2px solid #1b1f2a; border-radius: 10px; overflow: hidden; text-align: center; font-size: 11px; font-weight: 800; background: #fffdf5; }
     .is-snap img { width: 100%; height: 110px; object-fit: contain; background: #f4ead2; display: block; }
+    .is-stack { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+    .is-input { padding: 9px 12px; border: 2.5px solid #1b1f2a; border-radius: 10px; background: #fffdf5; font-size: 14px; font-weight: 800; color: #1b1f2a; outline: none; }
+    .is-input:focus { background: #fff9db; }
+    .is-err { margin: 0; font-size: 12px; font-weight: 800; color: #dc2626; }
+    .is-swatch { width: 32px; height: 32px; border-radius: 9px; border: 2.5px solid #1b1f2a; cursor: pointer; }
+    .is-selected { box-shadow: 0 0 0 2px #fffdf5, 0 0 0 4.5px #1b1f2a; transform: scale(1.06); }
+    .is-avatar-dot { width: 22px; height: 22px; border-radius: 7px; border: 2px solid #1b1f2a; display: inline-flex; align-items: center; justify-content: center; color: #fff; font-weight: 900; font-size: 12px; flex-shrink: 0; }
+    .is-athlete-btn { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; }
+    .is-title-bottom { display: flex; flex-direction: column; align-items: center; gap: 10px; max-width: 720px; }
+    .is-profile-strip { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+    .is-pcard { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; text-align: left; }
+    .is-pcard-info { display: flex; flex-direction: column; line-height: 1.15; }
+    .is-pcard-info strong { font-size: 12px; }
+    .is-pcard-info small { font-size: 10px; opacity: 0.65; font-family: ui-monospace, monospace; }
+    .is-gold-soft { background: #fff8dc; }
+    .is-danger-soft { background: #fee2e2; color: #b91c1c; }
+    .is-slider-lbl { font-size: 12px; font-weight: 800; margin-top: 4px; }
+    .is-range { width: 100%; accent-color: #f24e3e; cursor: pointer; }
+    .is-credits-card { border: 2.5px solid #1b1f2a; border-radius: 14px; background: #fff8dc; padding: 18px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; box-shadow: 3px 3px 0 #1b1f2a; }
+    .is-credits-badge { width: 58px; height: 58px; border-radius: 16px; border: 3px solid #1b1f2a; background: #f24e3e; color: #fff; font-size: 24px; font-weight: 900; display: flex; align-items: center; justify-content: center; box-shadow: 3px 3px 0 #1b1f2a; margin-bottom: 4px; }
+    .is-credits-name { margin: 0; font-size: 28px; font-weight: 900; }
+    .is-dock { flex-direction: column; align-items: stretch; gap: 6px; }
+    .is-filter-row { display: flex; align-items: center; gap: 4px; overflow-x: auto; }
+    .is-filter-btn { padding: 3px 9px; border-radius: 7px; border: 2px solid #1b1f2a; background: #f4ead2; color: #1b1f2a; font-size: 10px; font-weight: 800; text-transform: uppercase; cursor: pointer; white-space: nowrap; }
+    .is-filter-active { color: #fff; }
+    .is-dock-main { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .is-station-scroll { display: flex; align-items: center; gap: 5px; overflow-x: auto; flex: 1; padding-bottom: 2px; }
+    .is-station-scroll .is-btn { white-space: nowrap; flex-shrink: 0; padding: 6px 10px; }
+    .is-update-bar { margin-top: 10px; border: 2px solid #1b1f2a; border-radius: 12px; padding: 10px 12px; background: #f4ead2; box-shadow: 2px 2px 0 #1b1f2a; display: flex; flex-direction: column; gap: 6px; }
+    .is-update-ok { background: #dcfce7; }
+    .is-update-warn { background: #fff8dc; }
+    .is-update-err { background: #ffedd5; }
+    .is-update-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .is-update-msg { display: flex; flex-direction: column; gap: 2px; font-size: 12px; flex: 1; min-width: 180px; }
+    .is-update-note { font-size: 11px; color: #0f766e; font-weight: 800; }
+    .is-update-notes { margin: 0; padding-top: 5px; border-top: 1px solid rgba(27,31,42,0.16); font-size: 11px; opacity: 0.78; font-weight: 700; }
+    .is-prog { height: 8px; border-radius: 999px; border: 1.5px solid #1b1f2a; background: #fffdf5; overflow: hidden; }
+    .is-prog-fill { height: 100%; background: #16b5a3; transition: width 0.15s linear; }
   </style>
 </head>
 <body>

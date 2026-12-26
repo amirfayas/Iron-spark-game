@@ -1,14 +1,22 @@
-import { EXERCISE_ORDER, EXERCISES, SHOP_ITEMS, STAGE_SHOWS } from './data';
+import {
+  EXERCISES,
+  MAX_PROFILES,
+  MUSCLE_EXERCISE_GROUPS,
+  PROFILE_ACCENTS,
+  SHOP_ITEMS,
+  STAGE_SHOWS,
+} from './data';
 import { IronSparkEngine } from './engine';
-import { HUDState } from './types';
+import { DifficultyMode, HUDState } from './types';
 import {
   checkForGitHubUpdate,
   downloadFileFromUrl,
   isRunningInDesktopExe,
   startBackgroundUpdateWatcher,
+  triggerUpdateDownload,
   UpdateCheckResult,
 } from './updater';
-import { APP_VERSION, GITHUB_RELEASES_URL } from './version';
+import { APP_VERSION, GITHUB_RELEASES_URL, GITHUB_REPO_URL } from './version';
 
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -19,6 +27,17 @@ function el<K extends keyof HTMLElementTagNameMap>(
   if (className) node.className = className;
   if (text) node.textContent = text;
   return node;
+}
+
+type ModalKind = 'none' | 'shop' | 'stats' | 'show' | 'update' | 'settings' | 'profiles';
+type SettingsTab = 'controls' | 'profiles' | 'credits';
+type MuscleFilter = (typeof MUSCLE_EXERCISE_GROUPS)[number]['id'];
+
+function openExternalSafe(url: string, e?: Event): void {
+  if (window.ironSparkDesktop?.openExternal) {
+    if (e) e.preventDefault();
+    void window.ironSparkDesktop.openExternal(url);
+  }
 }
 
 function mountStandalone(): void {
@@ -38,21 +57,42 @@ function mountStandalone(): void {
   root.appendChild(dock);
   document.body.appendChild(root);
 
-  let modal: 'none' | 'shop' | 'stats' | 'show' | 'update' = 'none';
+  let modal: ModalKind = 'none';
   let shopTab: 'supplements' | 'gear' | 'gym' = 'supplements';
+  let settingsTab: SettingsTab = 'controls';
+  let profileMode: 'create' | 'list' = 'create';
+  let muscleFilter: MuscleFilter = 'all';
+  let draftName = '';
+  let draftAccent = PROFILE_ACCENTS[0].color;
+  let profileError = '';
+  let confirmDeleteId: string | null = null;
+  let confirmReset = false;
+
   let lastHud: HUDState | null = null;
   let lastRenderedKey = '';
   let updateResult: UpdateCheckResult | null = null;
   let checkingUpdate = false;
   let installingExe = false;
   let updateProgress = 0;
+  let downloadNote = '';
 
   if (window.ironSparkDesktop?.onUpdateProgress) {
     window.ironSparkDesktop.onUpdateProgress((pct) => {
-      updateProgress = pct;
-      if (lastHud && modal === 'update') renderUI(lastHud, true);
+      updateProgress = Math.max(0, Math.min(100, Math.round(pct)));
+      if (lastHud && (modal === 'update' || modal === 'settings')) renderUI(lastHud, true);
     });
   }
+
+  const runUpdateCheck = () => {
+    checkingUpdate = true;
+    downloadNote = '';
+    if (lastHud) renderUI(lastHud, true);
+    void checkForGitHubUpdate().then((res) => {
+      updateResult = res;
+      checkingUpdate = false;
+      if (lastHud) renderUI(lastHud, true);
+    });
+  };
 
   const engine = new IronSparkEngine(canvas, (hud) => {
     lastHud = hud;
@@ -65,18 +105,40 @@ function mountStandalone(): void {
     if (lastHud && res.status === 'update-available') renderUI(lastHud, true);
   });
 
-  function setModal(next: 'none' | 'shop' | 'stats' | 'show' | 'update'): void {
+  function setModal(next: ModalKind): void {
     modal = next;
+    confirmDeleteId = null;
+    confirmReset = false;
+    profileError = '';
     engine.setPaused(next !== 'none');
     if (lastHud) renderUI(lastHud, true);
   }
 
+  function openProfiles(mode: 'create' | 'list'): void {
+    profileMode = mode;
+    draftName = '';
+    const count = lastHud?.profiles.length ?? 0;
+    draftAccent = PROFILE_ACCENTS[count % PROFILE_ACCENTS.length].color;
+    setModal('profiles');
+  }
+
   function renderUI(hud: HUDState, force = false): void {
-    // Only rebuild DOM when meaningful values change (smooth 60fps canvas!)
     const key = [
       hud.screen,
       modal,
       shopTab,
+      settingsTab,
+      profileMode,
+      muscleFilter,
+      hud.profileId ?? '',
+      hud.profileName,
+      hud.avatarAccent,
+      hud.profiles.map((p) => `${p.id}:${p.name}:${p.day}:${p.stageIndex}:${p.cash}`).join(','),
+      Math.round(hud.settings.sfxVolume * 100),
+      Math.round(hud.settings.musicVolume * 100),
+      hud.settings.screenShake,
+      hud.settings.showPopups,
+      hud.settings.difficulty,
       hud.day,
       hud.cash,
       hud.energy,
@@ -113,8 +175,7 @@ function mountStandalone(): void {
     if (hud.screen !== 'TITLE_MENU') {
       const stats = el('div', 'is-stats');
       stats.appendChild(el('span', '', `Day ${hud.day}`));
-      const cash = el('span', 'is-cash', `$${hud.cash}`);
-      stats.appendChild(cash);
+      stats.appendChild(el('span', 'is-cash', `$${hud.cash}`));
       stats.appendChild(el('span', '', `EN ${hud.energy}/${hud.maxEnergy}`));
       stats.appendChild(el('span', 'is-pump', hud.megaPump ? 'PUMP MAX!' : `PUMP ${hud.pump}%`));
       stats.appendChild(el('span', '', `${hud.tier.name} (T${hud.tier.tier})`));
@@ -123,13 +184,20 @@ function mountStandalone(): void {
 
     const actions = el('div', 'is-actions');
     if (hud.screen !== 'TITLE_MENU') {
+      const athleteBtn = el('button', 'is-btn is-athlete-btn');
+      const dot = el('span', 'is-avatar-dot', hud.profileName.slice(0, 1).toUpperCase());
+      dot.style.background = hud.avatarAccent;
+      athleteBtn.append(dot, el('span', '', hud.profileName));
+      athleteBtn.title = 'Switch or Manage Athlete Profiles';
+      athleteBtn.onclick = () => openProfiles('list');
+
       const shopBtn = el('button', 'is-btn is-gold', 'Shop');
       shopBtn.onclick = () => setModal('shop');
       const statsBtn = el('button', 'is-btn', 'Stats');
       statsBtn.onclick = () => setModal('stats');
       const showBtn = el('button', 'is-btn is-red', 'Show');
       showBtn.onclick = () => setModal('show');
-      actions.append(shopBtn, statsBtn, showBtn);
+      actions.append(athleteBtn, shopBtn, statsBtn, showBtn);
     }
     const updateBtn = el(
       'button',
@@ -140,34 +208,79 @@ function mountStandalone(): void {
     );
     updateBtn.onclick = () => setModal('update');
     actions.appendChild(updateBtn);
-    const musicBtn = el('button', `is-btn ${hud.musicMuted ? '' : 'is-teal'}`, hud.musicMuted ? 'Music Off' : 'Music On');
+
+    const musicBtn = el(
+      'button',
+      `is-btn ${hud.musicMuted ? '' : 'is-teal'}`,
+      hud.musicMuted ? 'Music Off' : 'Music On'
+    );
     musicBtn.onclick = () => engine.toggleMusic();
     actions.appendChild(musicBtn);
+
     const muteBtn = el('button', 'is-btn', hud.muted ? 'Sound Off' : 'Sound On');
     muteBtn.onclick = () => engine.toggleMute();
     actions.appendChild(muteBtn);
+
+    const settingsBtn = el('button', 'is-btn', '⚙ Settings');
+    settingsBtn.onclick = () => {
+      settingsTab = 'controls';
+      setModal('settings');
+    };
+    actions.appendChild(settingsBtn);
+
     topbar.appendChild(actions);
 
     // OVERLAYS
     overlayHost.innerHTML = '';
     if (hud.screen === 'TITLE_MENU') {
       const wrap = el('div', 'is-title-wrap');
-      const h1 = el('h1', 'is-title', 'IRON SPARK');
-      const sub = el('p', 'is-sub', 'From Twiggy Rookie to Golden Titan');
+      const header = el('div');
+      header.append(
+        el('h1', 'is-title', 'IRON SPARK'),
+        el('p', 'is-sub', 'From Twiggy Rookie to Golden Titan')
+      );
+
+      const bottom = el('div', 'is-title-bottom');
+      if (hud.profiles.length > 0) {
+        const pRow = el('div', 'is-profile-strip');
+        hud.profiles.slice(0, 4).forEach((p) => {
+          const card = el('button', `is-btn is-pcard ${p.id === hud.profileId ? 'is-gold-soft' : ''}`);
+          const av = el('span', 'is-avatar-dot', p.name.slice(0, 1).toUpperCase());
+          av.style.background = p.avatarAccent;
+          const info = el('span', 'is-pcard-info');
+          info.append(
+            el('strong', '', p.name),
+            el('small', '', `D${p.day} · S${p.stageIndex}/7 · $${p.cash}`)
+          );
+          card.append(av, info);
+          card.onclick = () => engine.switchToProfile(p.id, true);
+          pRow.appendChild(card);
+        });
+        bottom.appendChild(pRow);
+      }
+
       const row = el('div', 'is-title-row');
-      if (hud.hasSave) {
-        const cont = el('button', 'is-btn is-red is-lg', `Continue (Day ${hud.day})`);
+      if (hud.profiles.length > 0) {
+        const cont = el('button', 'is-btn is-red is-lg', `Continue ${hud.profileName} (Day ${hud.day})`);
         cont.onclick = () => engine.continueGame();
-        const nw = el('button', 'is-btn is-lg', 'New Game');
-        nw.onclick = () => engine.startNewGame();
+        const nw = el(
+          'button',
+          'is-btn is-lg',
+          hud.profiles.length < MAX_PROFILES ? '+ New Athlete' : 'Profiles'
+        );
+        nw.onclick = () => openProfiles(hud.profiles.length < MAX_PROFILES ? 'create' : 'list');
         row.append(cont, nw);
       } else {
         const play = el('button', 'is-btn is-red is-lg', 'Play Game');
-        play.onclick = () => engine.startNewGame();
-        row.append(play);
+        play.onclick = () => openProfiles('create');
+        row.appendChild(play);
       }
-      const hint = el('p', 'is-hint', 'Space / Click to Lift · A/D Sprint · 1-5 Switch · F Flex · W Water · R Rest');
-      wrap.append(h1, sub, row, hint);
+      bottom.appendChild(row);
+      bottom.appendChild(
+        el('p', 'is-hint', 'Space / Click to Lift · A/D Sprint · 1-9, 0 Switch · F Flex · T Shirt · B Music · M Mute')
+      );
+
+      wrap.append(header, bottom);
       overlayHost.appendChild(wrap);
     } else if (hud.stageShow && hud.stageShow.phase === 'RESULT') {
       const card = el('div', 'is-banner');
@@ -187,7 +300,11 @@ function mountStandalone(): void {
       card.appendChild(back);
       overlayHost.appendChild(card);
     } else if (hud.tierUpBanner && hud.tierUpBanner.timer > 0) {
-      const banner = el('div', 'is-tier-banner', `TIER ${hud.tierUpBanner.tier.tier}: ${hud.tierUpBanner.tier.name.toUpperCase()}!`);
+      const banner = el(
+        'div',
+        'is-tier-banner',
+        `TIER ${hud.tierUpBanner.tier.tier}: ${hud.tierUpBanner.tier.name.toUpperCase()}!`
+      );
       overlayHost.appendChild(banner);
     }
 
@@ -199,11 +316,13 @@ function mountStandalone(): void {
       box.onclick = (e) => e.stopPropagation();
 
       const head = el('div', 'is-modal-head');
-      const titleMap: Record<typeof modal, string> = {
+      const titleMap: Record<Exclude<ModalKind, 'none'>, string> = {
         shop: `Gym Shop · $${hud.cash}`,
-        stats: 'Progress & Quests',
+        stats: `${hud.profileName}'s Progress & Quests`,
         show: 'Stage Shows',
         update: `GitHub Updates (v${APP_VERSION})`,
+        settings: `Settings · ${hud.profileName}`,
+        profiles: profileMode === 'create' ? 'Create Your Athlete' : 'Athlete Profiles',
       };
       head.appendChild(el('h2', '', titleMap[modal]));
       const close = el('button', 'is-btn', 'Close');
@@ -260,8 +379,7 @@ function mountStandalone(): void {
         );
         body.appendChild(info);
 
-        const qTitle = el('h3', '', `Day ${hud.day} Quests`);
-        body.appendChild(qTitle);
+        body.appendChild(el('h3', '', `Day ${hud.day} Quests`));
         hud.dailyQuests.forEach((q) => {
           const row = el('div', 'is-qrow');
           row.appendChild(el('span', '', `${q.label} (${Math.min(q.target, q.progress)}/${q.target})`));
@@ -294,7 +412,15 @@ function mountStandalone(): void {
           const card = el('div', 'is-card');
           card.appendChild(el('h3', '', `${s.name} (${s.rank})`));
           card.appendChild(el('p', '', `Target ${s.targetScore}/40 · Tier ${s.requiredTier}+ · Prize $${s.prizeCash}`));
-          const btn = el('button', 'is-btn is-red', hud.tier.tier < s.requiredTier ? `Need Tier ${s.requiredTier}` : s.entryFee === 0 ? 'Enter Free' : `Enter ($${s.entryFee})`);
+          const btn = el(
+            'button',
+            'is-btn is-red',
+            hud.tier.tier < s.requiredTier
+              ? `Need Tier ${s.requiredTier}`
+              : s.entryFee === 0
+              ? 'Enter Free'
+              : `Enter ($${s.entryFee})`
+          );
           btn.disabled = hud.tier.tier < s.requiredTier || hud.cash < s.entryFee;
           btn.onclick = () => {
             const res = engine.startStageShow(s.id);
@@ -313,7 +439,7 @@ function mountStandalone(): void {
             ? `You are playing the latest version (v${updateResult.latestVersion}).`
             : updateResult?.status === 'offline'
             ? updateResult.message
-            : 'Check GitHub for the newest standalone PC build. Your saved progress stays safe in your browser.';
+            : 'Check GitHub for the newest standalone PC build. Your saved profiles stay safe on this device.';
         body.appendChild(el('p', 'is-summary', msg));
 
         const row = el('div', 'is-row');
@@ -365,30 +491,432 @@ function mountStandalone(): void {
         relLink.target = '_blank';
         relLink.rel = 'noopener noreferrer';
         relLink.style.textDecoration = 'none';
-        if (window.ironSparkDesktop) {
-          relLink.onclick = (e) => {
-            e.preventDefault();
-            void window.ironSparkDesktop?.openExternal(GITHUB_RELEASES_URL);
-          };
-        }
+        relLink.onclick = (e) => openExternalSafe(GITHUB_RELEASES_URL, e);
         row.appendChild(relLink);
 
         body.appendChild(row);
         box.appendChild(body);
+      } else if (modal === 'profiles') {
+        if (hud.profiles.length > 0) {
+          const tabs = el('div', 'is-tabs');
+          const listTab = el('button', `is-btn ${profileMode === 'list' ? 'is-dark' : ''}`, `Saved Athletes (${hud.profiles.length})`);
+          listTab.onclick = () => {
+            profileMode = 'list';
+            renderUI(hud, true);
+          };
+          const newTab = el('button', `is-btn ${profileMode === 'create' ? 'is-gold' : ''}`, '+ New Athlete');
+          newTab.disabled = hud.profiles.length >= MAX_PROFILES;
+          newTab.onclick = () => {
+            profileMode = 'create';
+            renderUI(hud, true);
+          };
+          tabs.append(listTab, newTab);
+          box.appendChild(tabs);
+        }
+
+        if (profileMode === 'create') {
+          const form = el('form', 'is-stack');
+          form.appendChild(
+            el(
+              'p',
+              'is-summary',
+              'Enter your athlete name to create a dedicated save slot with your own muscles, cash, gear, and trophies.'
+            )
+          );
+          const input = el('input', 'is-input');
+          input.type = 'text';
+          input.maxLength = 16;
+          input.placeholder = 'e.g. Amir, Max, Titan...';
+          input.value = draftName;
+          input.oninput = () => {
+            draftName = input.value;
+            profileError = '';
+          };
+          form.appendChild(input);
+
+          if (profileError) {
+            form.appendChild(el('p', 'is-err', profileError));
+          }
+
+          const swatches = el('div', 'is-row');
+          PROFILE_ACCENTS.forEach((a) => {
+            const sb = el('button', `is-swatch ${draftAccent === a.color ? 'is-selected' : ''}`);
+            sb.type = 'button';
+            sb.style.background = a.color;
+            sb.title = a.label;
+            sb.onclick = () => {
+              draftAccent = a.color;
+              renderUI(hud, true);
+            };
+            swatches.appendChild(sb);
+          });
+          form.appendChild(swatches);
+
+          const submit = el('button', 'is-btn is-red is-lg', 'Start Training');
+          submit.type = 'submit';
+          form.appendChild(submit);
+          form.onsubmit = (e) => {
+            e.preventDefault();
+            const clean = draftName.trim().slice(0, 16);
+            if (!clean) {
+              profileError = 'Please enter your athlete name.';
+              renderUI(hud, true);
+              return;
+            }
+            engine.createAndStartProfile(clean, draftAccent);
+            setModal('none');
+          };
+          box.appendChild(form);
+          setTimeout(() => input.focus(), 20);
+        } else {
+          const listWrap = el('div', 'is-stack');
+          hud.profiles.forEach((p) => {
+            const row = el('div', `is-qrow ${p.id === hud.profileId ? 'is-gold-soft' : ''}`);
+            const left = el('div', 'is-row');
+            const av = el('span', 'is-avatar-dot', p.name.slice(0, 1).toUpperCase());
+            av.style.background = p.avatarAccent;
+            left.append(av, el('span', '', `${p.name} — Day ${p.day} · S${p.stageIndex}/7 · $${p.cash}`));
+            row.appendChild(left);
+
+            const btns = el('div', 'is-row');
+            if (confirmDeleteId === p.id) {
+              const yes = el('button', 'is-btn is-red', 'Confirm Delete');
+              yes.onclick = () => {
+                engine.deleteProfileById(p.id);
+                confirmDeleteId = null;
+                if (lastHud) renderUI(lastHud, true);
+              };
+              const no = el('button', 'is-btn', 'No');
+              no.onclick = () => {
+                confirmDeleteId = null;
+                renderUI(hud, true);
+              };
+              btns.append(yes, no);
+            } else {
+              const play = el('button', 'is-btn is-teal', 'Play');
+              play.onclick = () => {
+                engine.switchToProfile(p.id, true);
+                setModal('none');
+              };
+              const del = el('button', 'is-btn is-danger-soft', 'Delete');
+              del.onclick = () => {
+                confirmDeleteId = p.id;
+                renderUI(hud, true);
+              };
+              btns.append(play, del);
+            }
+            row.appendChild(btns);
+            listWrap.appendChild(row);
+          });
+          box.appendChild(listWrap);
+        }
+      } else if (modal === 'settings') {
+        const tabs = el('div', 'is-tabs');
+        const tabDefs: Array<[SettingsTab, string]> = [
+          ['controls', 'Controls & Audio'],
+          ['profiles', `Profiles (${hud.profiles.length})`],
+          ['credits', 'Credits & App'],
+        ];
+        tabDefs.forEach(([id, label]) => {
+          const tb = el('button', `is-btn ${settingsTab === id ? 'is-dark' : ''}`, label);
+          tb.onclick = () => {
+            settingsTab = id;
+            renderUI(hud, true);
+          };
+          tabs.appendChild(tb);
+        });
+        box.appendChild(tabs);
+
+        const body = el('div', 'is-stack');
+        if (settingsTab === 'controls') {
+          const audioCard = el('div', 'is-card');
+          audioCard.appendChild(el('h3', '', 'Audio Mixer'));
+          const toggleRow = el('div', 'is-row');
+          const mSound = el('button', `is-btn ${hud.muted ? 'is-danger-soft' : 'is-blue'}`, hud.muted ? 'Master Sound: Off' : 'Master Sound: On');
+          mSound.onclick = () => engine.toggleMute();
+          const mMusic = el('button', `is-btn ${hud.musicMuted ? '' : 'is-teal'}`, hud.musicMuted ? 'Music: Off' : 'Music: On');
+          mMusic.onclick = () => engine.toggleMusic();
+          toggleRow.append(mSound, mMusic);
+          audioCard.appendChild(toggleRow);
+
+          const sfxLbl = el('label', 'is-slider-lbl', `SFX & Voice Volume: ${Math.round(hud.settings.sfxVolume * 100)}%`);
+          const sfxInput = el('input', 'is-range');
+          sfxInput.type = 'range';
+          sfxInput.min = '0';
+          sfxInput.max = '100';
+          sfxInput.value = String(Math.round(hud.settings.sfxVolume * 100));
+          sfxInput.oninput = () => engine.updateSettings({ sfxVolume: Number(sfxInput.value) / 100 });
+          audioCard.append(sfxLbl, sfxInput);
+
+          const musLbl = el('label', 'is-slider-lbl', `Music Volume: ${Math.round(hud.settings.musicVolume * 100)}%`);
+          const musInput = el('input', 'is-range');
+          musInput.type = 'range';
+          musInput.min = '0';
+          musInput.max = '100';
+          musInput.value = String(Math.round(hud.settings.musicVolume * 100));
+          musInput.oninput = () => engine.updateSettings({ musicVolume: Number(musInput.value) / 100 });
+          audioCard.append(musLbl, musInput);
+          body.appendChild(audioCard);
+
+          const diffCard = el('div', 'is-card');
+          diffCard.appendChild(el('h3', '', 'Workout Difficulty'));
+          const dRow = el('div', 'is-row');
+          const modes: Array<[DifficultyMode, string]> = [
+            ['easy', 'Easy (0.9x gain)'],
+            ['normal', 'Normal (1.0x)'],
+            ['hard', 'Hard (+20% gain / +35% $)'],
+          ];
+          modes.forEach(([mode, label]) => {
+            const b = el('button', `is-btn ${hud.settings.difficulty === mode ? 'is-gold' : ''}`, label);
+            b.onclick = () => engine.updateSettings({ difficulty: mode });
+            dRow.appendChild(b);
+          });
+          diffCard.appendChild(dRow);
+          body.appendChild(diffCard);
+
+          const visRow = el('div', 'is-row');
+          const sh = el('button', `is-btn ${hud.settings.screenShake ? 'is-gold' : ''}`, `Screen Shake: ${hud.settings.screenShake ? 'On' : 'Off'}`);
+          sh.onclick = () => engine.updateSettings({ screenShake: !hud.settings.screenShake });
+          const pop = el('button', `is-btn ${hud.settings.showPopups ? 'is-gold' : ''}`, `Hit Popups: ${hud.settings.showPopups ? 'On' : 'Off'}`);
+          pop.onclick = () => engine.updateSettings({ showPopups: !hud.settings.showPopups });
+          const fs = el('button', 'is-btn', document.fullscreenElement ? 'Exit Fullscreen' : 'Fullscreen');
+          fs.onclick = () => {
+            try {
+              if (!document.fullscreenElement) void document.documentElement.requestFullscreen();
+              else void document.exitFullscreen();
+            } catch {
+              // Ignore
+            }
+          };
+          visRow.append(sh, pop, fs);
+          body.appendChild(visRow);
+
+          body.appendChild(
+            el(
+              'p',
+              'is-summary',
+              'Controls: Space / Click Lift · 1–9, 0 Station · A / D Sprint · F Flex · T Shirt · W Water · R Rest · B Music · M Mute'
+            )
+          );
+        } else if (settingsTab === 'profiles') {
+          const renameCard = el('div', 'is-card');
+          renameCard.appendChild(el('h3', '', `Active Athlete: ${hud.profileName}`));
+          const rnRow = el('div', 'is-row');
+          const rnInput = el('input', 'is-input');
+          rnInput.type = 'text';
+          rnInput.maxLength = 16;
+          rnInput.value = hud.profileName;
+          rnInput.style.flex = '1';
+          const saveRn = el('button', 'is-btn is-gold', 'Save Name');
+          saveRn.onclick = () => engine.renameActiveProfile(rnInput.value);
+          rnRow.append(rnInput, saveRn);
+          renameCard.appendChild(rnRow);
+
+          const swRow = el('div', 'is-row');
+          PROFILE_ACCENTS.forEach((a) => {
+            const sb = el('button', `is-swatch ${hud.avatarAccent === a.color ? 'is-selected' : ''}`);
+            sb.style.background = a.color;
+            sb.onclick = () => engine.renameActiveProfile(hud.profileName, a.color);
+            swRow.appendChild(sb);
+          });
+          renameCard.appendChild(swRow);
+          body.appendChild(renameCard);
+
+          const actionsRow = el('div', 'is-row');
+          const newP = el('button', 'is-btn is-teal', '+ New Athlete');
+          newP.disabled = hud.profiles.length >= MAX_PROFILES;
+          newP.onclick = () => openProfiles('create');
+          const switchP = el('button', 'is-btn', 'Switch Athlete');
+          switchP.onclick = () => openProfiles('list');
+          actionsRow.append(newP, switchP);
+          body.appendChild(actionsRow);
+
+          if (!confirmReset) {
+            const rst = el('button', 'is-btn is-danger-soft', `Reset ${hud.profileName} to Day 1`);
+            rst.onclick = () => {
+              confirmReset = true;
+              renderUI(hud, true);
+            };
+            body.appendChild(rst);
+          } else {
+            const cRow = el('div', 'is-qrow is-danger-soft');
+            cRow.appendChild(el('span', '', `Start over from Day 1 for ${hud.profileName}?`));
+            const yes = el('button', 'is-btn is-red', 'Confirm');
+            yes.onclick = () => {
+              engine.resetCurrentProfile();
+              setModal('none');
+            };
+            const no = el('button', 'is-btn', 'Cancel');
+            no.onclick = () => {
+              confirmReset = false;
+              renderUI(hud, true);
+            };
+            cRow.append(yes, no);
+            body.appendChild(cRow);
+          }
+        } else {
+          const credCard = el('div', 'is-credits-card');
+          credCard.appendChild(el('div', 'is-credits-badge', 'AA'));
+          credCard.appendChild(el('div', 'is-kicker', 'CREATOR & LEAD DEVELOPER'));
+          credCard.appendChild(el('h3', 'is-credits-name', 'Amir Almasi'));
+          credCard.appendChild(
+            el('p', '', 'Game Design, 10-Station Gym Systems, Audio & Windows EXE Edition')
+          );
+
+          const links = el('div', 'is-row');
+          links.style.justifyContent = 'center';
+          const mail = el('a', 'is-btn', 'realamiralmasi@gmail.com');
+          mail.href = 'mailto:realamiralmasi@gmail.com';
+          mail.style.textDecoration = 'none';
+          const gh = el('a', 'is-btn is-dark', 'github.com/amirfayas/Iron-spark-game');
+          gh.href = GITHUB_REPO_URL;
+          gh.target = '_blank';
+          gh.rel = 'noopener noreferrer';
+          gh.style.textDecoration = 'none';
+          gh.onclick = (e) => openExternalSafe(GITHUB_REPO_URL, e);
+          links.append(mail, gh);
+          credCard.appendChild(links);
+          body.appendChild(credCard);
+
+          const quickRow = el('div', 'is-row');
+          const upd = el('button', 'is-btn is-gold', checkingUpdate ? 'Checking...' : 'Check for Updates');
+          upd.disabled = checkingUpdate;
+          upd.onclick = () => runUpdateCheck();
+          const titleBtn = el('button', 'is-btn', 'Title Screen');
+          titleBtn.onclick = () => {
+            engine.returnToTitle();
+            setModal('none');
+          };
+          quickRow.append(upd, titleBtn);
+          body.appendChild(quickRow);
+        }
+        box.appendChild(body);
+
+        // Always-Visible Check for Updates Bar inside Settings
+        const updStateCls =
+          updateResult?.status === 'update-available'
+            ? 'is-update-warn'
+            : updateResult?.status === 'up-to-date'
+            ? 'is-update-ok'
+            : updateResult?.status === 'offline'
+            ? 'is-update-err'
+            : '';
+        const updBar = el('div', `is-update-bar ${updStateCls}`);
+        const updTop = el('div', 'is-update-top');
+        const updMsgWrap = el('div', 'is-update-msg');
+        const statusText = checkingUpdate
+          ? 'Checking GitHub for updates...'
+          : updateResult?.status === 'update-available'
+          ? `Update available: v${updateResult.latestVersion} (installed v${updateResult.currentVersion})`
+          : updateResult?.status === 'up-to-date'
+          ? `Your game is up to date! (v${updateResult.currentVersion})`
+          : updateResult?.status === 'offline'
+          ? updateResult.message
+          : `Updates · Installed version v${APP_VERSION}`;
+        updMsgWrap.appendChild(el('strong', '', statusText));
+        if (downloadNote) {
+          updMsgWrap.appendChild(el('small', 'is-update-note', downloadNote));
+        }
+        updTop.appendChild(updMsgWrap);
+
+        const updBtns = el('div', 'is-row');
+        if (updateResult?.status === 'update-available') {
+          const isExe = isRunningInDesktopExe();
+          const dlLabel = installingExe
+            ? isExe
+              ? `Updating ${updateProgress}%`
+              : 'Downloading...'
+            : isExe
+            ? `Update v${updateResult.latestVersion}`
+            : `Download v${updateResult.latestVersion}`;
+          const dlBtn = el('button', 'is-btn is-teal', dlLabel);
+          dlBtn.disabled = installingExe;
+          dlBtn.onclick = () => {
+            if (updateResult?.status !== 'update-available') return;
+            installingExe = true;
+            updateProgress = 0;
+            downloadNote = '';
+            renderUI(hud, true);
+            void triggerUpdateDownload(updateResult).then((res) => {
+              downloadNote = res.message;
+              if (res.mode !== 'restarting') {
+                installingExe = false;
+              }
+              if (lastHud) renderUI(lastHud, true);
+            });
+          };
+          updBtns.appendChild(dlBtn);
+        }
+
+        const chkBtn = el(
+          'button',
+          'is-btn',
+          checkingUpdate ? 'Checking...' : updateResult ? 'Check Again' : 'Check for Updates'
+        );
+        chkBtn.disabled = checkingUpdate || installingExe;
+        chkBtn.onclick = () => runUpdateCheck();
+        updBtns.appendChild(chkBtn);
+
+        if (updateResult?.status === 'update-available' || updateResult?.status === 'offline') {
+          const relHref =
+            updateResult.status === 'update-available'
+              ? updateResult.releasesPage
+              : GITHUB_RELEASES_URL;
+          const relA = el('a', 'is-btn', 'Releases');
+          relA.href = relHref;
+          relA.target = '_blank';
+          relA.rel = 'noopener noreferrer';
+          relA.style.textDecoration = 'none';
+          relA.onclick = (e) => openExternalSafe(relHref, e);
+          updBtns.appendChild(relA);
+        }
+
+        updTop.appendChild(updBtns);
+        updBar.appendChild(updTop);
+
+        if (updateResult?.status === 'update-available' && updateResult.notes) {
+          updBar.appendChild(el('p', 'is-update-notes', updateResult.notes));
+        }
+
+        if (installingExe && isRunningInDesktopExe()) {
+          const prog = el('div', 'is-prog');
+          const fill = el('div', 'is-prog-fill');
+          fill.style.width = `${updateProgress}%`;
+          prog.appendChild(fill);
+          updBar.appendChild(prog);
+        }
+
+        box.appendChild(updBar);
       }
 
       backdrop.appendChild(box);
       overlayHost.appendChild(backdrop);
     }
 
-    // BOTTOM DOCK
+    // BOTTOM DOCK (Muscle Group Filters + 10 Equipment Stations)
     dock.innerHTML = '';
     if (hud.screen === 'PLAYING') {
       dock.style.display = 'flex';
-      const exRow = el('div', 'is-row');
-      EXERCISE_ORDER.forEach((id) => {
+      const filterRow = el('div', 'is-filter-row');
+      MUSCLE_EXERCISE_GROUPS.forEach((grp) => {
+        const fb = el('button', `is-filter-btn ${muscleFilter === grp.id ? 'is-filter-active' : ''}`, grp.label);
+        if (muscleFilter === grp.id) fb.style.background = grp.color;
+        fb.onclick = () => {
+          muscleFilter = grp.id;
+          renderUI(hud, true);
+        };
+        filterRow.appendChild(fb);
+      });
+
+      const bottomRow = el('div', 'is-dock-main');
+      const exRow = el('div', 'is-station-scroll');
+      const visible =
+        MUSCLE_EXERCISE_GROUPS.find((g) => g.id === muscleFilter)?.exercises ??
+        MUSCLE_EXERCISE_GROUPS[0].exercises;
+      visible.forEach((id) => {
         const ex = EXERCISES[id];
         const b = el('button', `is-btn ${hud.exercise === id ? 'is-dark' : ''}`, `${ex.keyHint} ${ex.shortName}`);
+        b.title = `${ex.name} (${ex.targetLabel})`;
         b.onclick = () => engine.selectExercise(id);
         exRow.appendChild(b);
       });
@@ -419,7 +947,8 @@ function mountStandalone(): void {
       rest.onclick = () => engine.restNextDay();
       qRow.append(shirtBtn, flex, water, rest);
 
-      dock.append(exRow, wRow, qRow);
+      bottomRow.append(exRow, wRow, qRow);
+      dock.append(filterRow, bottomRow);
     } else {
       dock.style.display = 'none';
     }

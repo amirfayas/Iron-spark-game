@@ -6,3 +6,5 @@ export const GITHUB_RELEASES_URL = `https://github.com/${GITHUB_REPO}/releases/l
 export const GITHUB_RAW_VERSION_URL = `https://raw.githubusercontent.com/${GITHUB_REPO}/${GITHUB_BRANCH}/version.json`;
 export const GITHUB_RAW_STANDALONE_URL = `https://raw.githubusercontent.com/${GITHUB_REPO}/${GITHUB_BRANCH}/public/IronSpark-Standalone.html`;
 export const GITHUB_EXE_DOWNLOAD_URL = `https://github.com/${GITHUB_REPO}/releases/latest/download/IronSpark.exe`;
+export const GITHUB_RELEASES_API_URL = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`;
+

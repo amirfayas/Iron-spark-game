@@ -1,6 +1,16 @@
 export type GameScreen = 'TITLE_MENU' | 'PLAYING' | 'STAGE_SHOW' | 'PAUSED';
 
-export type ExerciseId = 'curls' | 'bench' | 'squat' | 'abs' | 'treadmill';
+export type ExerciseId =
+  | 'curls'
+  | 'cable_push'
+  | 'bench'
+  | 'pec_fly'
+  | 'lat_pulldown'
+  | 'squat'
+  | 'leg_press'
+  | 'abs'
+  | 'hanging_raise'
+  | 'treadmill';
 
 export type HairStyle = 'nerd' | 'spiky' | 'slick' | 'mohawk';
 export type TopStyle = 'oversized_tee' | 'red_tank' | 'gold_stringer' | 'shirtless';
@@ -32,11 +42,16 @@ export interface EquippedGear {
 }
 
 export interface ExerciseWeights {
-  curls: number;     // level 1..6
-  bench: number;     // level 1..6
-  squat: number;     // level 1..6
-  abs: number;       // level 1..6
-  treadmill: number; // level 1..6
+  curls: number;         // level 1..6
+  cable_push: number;    // level 1..6
+  bench: number;         // level 1..6
+  pec_fly: number;       // level 1..6
+  lat_pulldown: number;  // level 1..6
+  squat: number;         // level 1..6
+  leg_press: number;     // level 1..6
+  abs: number;           // level 1..6
+  hanging_raise: number; // level 1..6
+  treadmill: number;     // level 1..6
 }
 
 export interface DailyQuest {
@@ -67,9 +82,34 @@ export interface SnapshotRecord {
   dataUrl: string;
 }
 
+export type DifficultyMode = 'easy' | 'normal' | 'hard';
+
+export interface GameSettings {
+  sfxVolume: number; // 0..1
+  musicVolume: number; // 0..1
+  screenShake: boolean;
+  showPopups: boolean;
+  difficulty: DifficultyMode;
+}
+
+export interface PlayerProfileMeta {
+  id: string;
+  name: string;
+  avatarAccent: string;
+  day: number;
+  overall: number;
+  tier: number;
+  stageIndex: number;
+  stageName: string;
+  cash: number;
+  trophies: number;
+  lastPlayedAt: number;
+}
+
 export interface PlayerSave {
   version: number;
   name: string;
+  avatarAccent?: string;
   day: number;
   cash: number;
   energy: number;
@@ -89,6 +129,7 @@ export interface PlayerSave {
   buffs: BuffState;
   muted: boolean;
   musicMuted?: boolean;
+  settings?: GameSettings;
   soundPack: number;
 }
 
@@ -165,11 +206,7 @@ export interface CharacterRenderState {
   tier: number;
   pose:
     | 'idle'
-    | 'curls'
-    | 'bench'
-    | 'squat'
-    | 'abs'
-    | 'treadmill'
+    | ExerciseId
     | 'flex'
     | 'celebrate'
     | 'exhausted'
@@ -275,6 +312,11 @@ export interface HUDState {
   muted: boolean;
   musicMuted: boolean;
   hasSave: boolean;
+  profileId: string | null;
+  profileName: string;
+  avatarAccent: string;
+  profiles: PlayerProfileMeta[];
+  settings: GameSettings;
   dailyQuests: DailyQuest[];
   totalReps: number;
   perfectReps: number;

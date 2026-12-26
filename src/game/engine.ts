@@ -3,20 +3,29 @@ import { drawCharacter } from './character';
 import {
   clearSave,
   createInitialSave,
+  createProfile,
+  DEFAULT_SETTINGS,
+  deleteProfile,
   EXERCISES,
   generateDailyQuests,
+  getActiveProfileId,
   getNextTier,
   getOverallScore,
   getPhysiqueStageInfo,
   getTierForOverall,
+  listProfiles,
+  loadProfileSave,
   loadSave,
   PHYSIQUE_STAGES,
+  PROFILE_ACCENTS,
   QUOTES,
+  setActiveProfileId,
   SHOP_ITEMS,
   STAGE_SHOWS,
+  writeProfileSave,
   writeSave,
 } from './data';
-import { drawGymScene } from './gymScene';
+import { CoachMood, drawGymScene } from './gymScene';
 import { music, MusicMood } from './music';
 import {
   AccessoryId,
@@ -25,6 +34,7 @@ import {
   ExerciseId,
   FloatingText,
   GameScreen,
+  GameSettings,
   HairStyle,
   HUDState,
   MuscleStats,
@@ -61,6 +71,7 @@ export class IronSparkEngine {
   private dpr = 1;
 
   private save: PlayerSave;
+  private activeProfileId: string | null = null;
   private hasSaveOnBoot = false;
   private screen: GameScreen = 'TITLE_MENU';
 
@@ -83,6 +94,9 @@ export class IronSparkEngine {
   private screenShake = 0;
   private repFlash = 0;
   private coachCheer = 0;
+  private coachMood: CoachMood = 'idle';
+  private coachCallout: string | null = null;
+  private coachCalloutTimer = 0;
   private blinkTimer = 2.4;
   private blinkAmount = 0;
   private moodOverride: CharacterMood | null = null;
@@ -117,13 +131,15 @@ export class IronSparkEngine {
     this.ctx = context;
     this.onHud = onHud;
 
-    const loaded = loadSave();
-    this.hasSaveOnBoot = Boolean(loaded);
+    const existingProfiles = listProfiles();
+    this.activeProfileId = getActiveProfileId() ?? existingProfiles[0]?.id ?? null;
+    const loaded = this.activeProfileId ? loadProfileSave(this.activeProfileId) : loadSave();
+    this.hasSaveOnBoot = Boolean(loaded && existingProfiles.length > 0);
     this.save = loaded ?? createInitialSave();
+    if (!this.save.settings) this.save.settings = { ...DEFAULT_SETTINGS };
+    if (!this.save.avatarAccent) this.save.avatarAccent = PROFILE_ACCENTS[0].color;
     this.lastPhysiqueStageIdx = getPhysiqueStageInfo(getOverallScore(this.save.muscles)).current.index;
-    sound.setMuted(this.save.muted);
-    music.setMasterMuted(this.save.muted);
-    music.setEnabled(!this.save.musicMuted);
+    this.applyAudioSettings();
     music.setMood('title');
 
     this.resize();
@@ -221,12 +237,158 @@ export class IronSparkEngine {
     this.emitHud();
   }
 
+  private applyAudioSettings(): void {
+    const s = this.save.settings ?? DEFAULT_SETTINGS;
+    sound.setMuted(this.save.muted);
+    sound.setVolume(s.sfxVolume);
+    music.setMasterMuted(this.save.muted);
+    music.setEnabled(!this.save.musicMuted);
+    music.setVolume(s.musicVolume);
+  }
+
+  createAndStartProfile(name: string, accent: string): void {
+    sound.unlock();
+    music.ensureStarted();
+    sound.startGame();
+    const created = createProfile(name, accent);
+    created.save.muted = this.save.muted;
+    created.save.musicMuted = this.save.musicMuted;
+    created.save.settings = { ...(this.save.settings ?? DEFAULT_SETTINGS) };
+    this.activeProfileId = created.id;
+    this.save = created.save;
+    this.hasSaveOnBoot = true;
+    this.screen = 'PLAYING';
+    this.exercise = 'curls';
+    this.pump = 0;
+    this.megaPump = false;
+    this.combo = 0;
+    this.stageShow = null;
+    this.tierUpBanner = null;
+    this.poseOverride = null;
+    this.poseOverrideTimer = 0;
+    this.lastPhysiqueStageIdx = 1;
+    this.applyAudioSettings();
+    this.captureStageSnapshot(PHYSIQUE_STAGES[0].index, PHYSIQUE_STAGES[0].name, PHYSIQUE_STAGES[0].color);
+    this.say(`Let’s go, ${this.save.name}! Day 1 starts now!`, 'hype', 2.8);
+    this.persist();
+    this.emitHud();
+  }
+
+  switchToProfile(id: string, startPlaying = true): void {
+    const loaded = loadProfileSave(id);
+    if (!loaded) return;
+    sound.unlock();
+    music.ensureStarted();
+    sound.click();
+    setActiveProfileId(id);
+    this.activeProfileId = id;
+    this.save = loaded;
+    this.hasSaveOnBoot = true;
+    this.pump = 0;
+    this.megaPump = false;
+    this.combo = 0;
+    this.stageShow = null;
+    this.tierUpBanner = null;
+    this.poseOverride = null;
+    this.lastPhysiqueStageIdx = getPhysiqueStageInfo(getOverallScore(this.save.muscles)).current.index;
+    this.applyAudioSettings();
+    if (startPlaying) {
+      this.screen = 'PLAYING';
+      this.say(`Welcome back, ${this.save.name}!`, 'hype', 2.2);
+    }
+    this.persist();
+    this.emitHud();
+  }
+
+  renameActiveProfile(name: string, accent?: string): void {
+    const clean = name.trim().slice(0, 16);
+    if (!clean) return;
+    sound.unlock();
+    sound.equip();
+    this.save.name = clean;
+    if (accent) this.save.avatarAccent = accent;
+    this.persist();
+    this.emitHud();
+  }
+
+  deleteProfileById(id: string): void {
+    sound.unlock();
+    sound.click();
+    const remaining = deleteProfile(id);
+    if (this.activeProfileId === id) {
+      const nextId = remaining[0]?.id ?? null;
+      this.activeProfileId = nextId;
+      if (nextId) {
+        const nextSave = loadProfileSave(nextId);
+        if (nextSave) {
+          this.save = nextSave;
+          this.lastPhysiqueStageIdx = getPhysiqueStageInfo(getOverallScore(this.save.muscles)).current.index;
+          this.applyAudioSettings();
+        }
+      } else {
+        this.save = createInitialSave();
+        this.hasSaveOnBoot = false;
+        this.screen = 'TITLE_MENU';
+        this.applyAudioSettings();
+      }
+    }
+    this.emitHud();
+  }
+
+  updateSettings(patch: Partial<GameSettings>): void {
+    sound.unlock();
+    this.save.settings = {
+      ...DEFAULT_SETTINGS,
+      ...(this.save.settings ?? {}),
+      ...patch,
+    };
+    this.applyAudioSettings();
+    this.persist();
+    this.emitHud();
+  }
+
+  resetCurrentProfile(): void {
+    sound.unlock();
+    music.ensureStarted();
+    sound.startGame();
+    const prevName = this.save.name;
+    const prevAccent = this.save.avatarAccent || PROFILE_ACCENTS[0].color;
+    const prevSettings = { ...(this.save.settings ?? DEFAULT_SETTINGS) };
+    const prevMuted = this.save.muted;
+    const prevMusicMuted = this.save.musicMuted;
+    if (!this.activeProfileId) {
+      this.createAndStartProfile(prevName, prevAccent);
+      return;
+    }
+    clearSave();
+    this.save = createInitialSave();
+    this.save.name = prevName;
+    this.save.avatarAccent = prevAccent;
+    this.save.settings = prevSettings;
+    this.save.muted = prevMuted;
+    this.save.musicMuted = prevMusicMuted;
+    this.hasSaveOnBoot = true;
+    this.screen = 'PLAYING';
+    this.exercise = 'curls';
+    this.pump = 0;
+    this.megaPump = false;
+    this.combo = 0;
+    this.stageShow = null;
+    this.tierUpBanner = null;
+    this.poseOverride = null;
+    this.poseOverrideTimer = 0;
+    this.lastPhysiqueStageIdx = 1;
+    this.captureStageSnapshot(PHYSIQUE_STAGES[0].index, PHYSIQUE_STAGES[0].name, PHYSIQUE_STAGES[0].color);
+    this.say(`Fresh Day 1 for ${this.save.name}!`, 'normal', 2.4);
+    this.persist();
+    this.emitHud();
+  }
+
   toggleMute(): void {
     sound.unlock();
     const next = !this.save.muted;
     this.save.muted = next;
-    sound.setMuted(next);
-    music.setMasterMuted(next);
+    this.applyAudioSettings();
     if (!next) {
       sound.click();
       music.ensureStarted();
@@ -239,7 +401,7 @@ export class IronSparkEngine {
     sound.unlock();
     const nextMuted = !this.save.musicMuted;
     this.save.musicMuted = nextMuted;
-    music.setEnabled(!nextMuted);
+    this.applyAudioSettings();
     if (!nextMuted && !this.save.muted) {
       music.ensureStarted();
     }
@@ -557,10 +719,13 @@ export class IronSparkEngine {
 
     // Evaluate timing accuracy!
     let quality: 'perfect' | 'good' | 'miss' = 'miss';
-    if (this.exercise === 'abs') {
+    if (this.exercise === 'abs' || this.exercise === 'hanging_raise') {
       const dist = Math.abs(this.ringScale - 1.0);
-      if (dist < 0.21) quality = 'perfect';
-      else if (dist < 0.42) quality = 'good';
+      const diff = this.save.settings?.difficulty ?? 'normal';
+      const pTol = diff === 'easy' ? 0.28 : diff === 'hard' ? 0.15 : 0.21;
+      const gTol = diff === 'easy' ? 0.52 : diff === 'hard' ? 0.32 : 0.42;
+      if (dist < pTol) quality = 'perfect';
+      else if (dist < gTol) quality = 'good';
       else quality = 'miss';
       this.ringScale = 1.92;
       this.posePhase = 1;
@@ -648,6 +813,9 @@ export class IronSparkEngine {
       this.squashY = 0.86;
       this.moodOverride = 'strain';
       this.moodTimer = 0.65;
+      this.coachMood = 'wobble';
+      this.coachCallout = pick(['Tight core!', 'Breathe steady!', 'Reset form!', 'Hold tight!']);
+      this.coachCalloutTimer = 1.35;
       sound.oofPain(tierBefore);
       if (tierBefore <= 2 || weightLevel >= 4) sound.boneCreak();
       this.addPopup(cx, cy - 30, 'WOBBLE!', '#F24E3E', 1.15);
@@ -662,6 +830,17 @@ export class IronSparkEngine {
     this.save.totalReps += 1;
     const isTiredNow = this.save.energy / this.save.maxEnergy < 0.32;
     sound.exerciseRep(this.exercise, weightLevel, quality === 'perfect');
+
+    // Realistic chalk dust puff on heavy compound lifts!
+    if (
+      (this.exercise === 'squat' ||
+        this.exercise === 'bench' ||
+        this.exercise === 'leg_press' ||
+        this.exercise === 'lat_pulldown') &&
+      weightLevel >= 2
+    ) {
+      this.spawnBurst(cx, this.getFloorY() - 24, '#F1F5F9', 3 + weightLevel, 'dust');
+    }
 
     if (quality === 'perfect') {
       this.save.perfectReps += 1;
@@ -678,6 +857,12 @@ export class IronSparkEngine {
       }
       this.repFlash = 1;
       this.coachCheer = Math.max(this.coachCheer, 1.0);
+      this.coachMood = this.megaPump || this.combo >= 4 ? 'hype' : 'cheer';
+      if (this.combo === 3 || this.combo % 5 === 0) {
+        this.coachCallout = pick(['CLEAN REP!', 'Textbook form!', 'EXPLOSIVE!', 'YES!! GO!']);
+        this.coachCalloutTimer = 1.5;
+        this.spawnBurst(Math.min(this.w - 64, this.w * 0.81), this.getFloorY() - 95, '#FFE066', 6, 'spark');
+      }
       this.screenShake = Math.max(this.screenShake, 5 + weightLevel * 1.4);
     } else {
       this.combo = Math.max(1, this.combo);
@@ -687,12 +872,19 @@ export class IronSparkEngine {
       } else {
         sound.grunt(tierBefore, false);
       }
+      this.coachMood = isTiredNow ? 'tired' : weightLevel >= 5 ? 'heavy' : 'cheer';
+      this.coachCheer = Math.max(this.coachCheer, 0.45);
       this.screenShake = Math.max(this.screenShake, 3);
     }
 
+    const diff = this.save.settings?.difficulty ?? 'normal';
+    const diffGainMult = diff === 'hard' ? 1.2 : diff === 'easy' ? 0.9 : 1.0;
+    const diffCashMult = diff === 'hard' ? 1.35 : diff === 'easy' ? 0.9 : 1.0;
+
     const qMult = quality === 'perfect' ? 1.55 : 1.0;
     const comboMult = 1 + Math.min(10, this.combo) * 0.05;
-    const totalGainMult = weightMult * proteinMult * creatineMult * megaMult * rackMult * beltMult * qMult * comboMult;
+    const totalGainMult =
+      weightMult * proteinMult * creatineMult * megaMult * rackMult * beltMult * qMult * comboMult * diffGainMult;
     const gain = ex.baseGain * totalGainMult * 0.85;
 
     if (ex.primaryMuscle !== 'stamina') {
@@ -707,13 +899,12 @@ export class IronSparkEngine {
       this.save.muscles[ex.secondaryMuscle] = Math.min(115, this.save.muscles[ex.secondaryMuscle] + gain * 0.42);
     }
     if (this.exercise === 'treadmill') {
-      // Cardio permanently expands max stamina slightly!
       this.save.maxEnergy = Math.min(160, this.save.maxEnergy + (quality === 'perfect' ? 0.6 : 0.3));
     }
 
     // Cash reward
     const cashEarned = Math.round(
-      ex.baseCash * weightMult * qMult * comboMult * sneakersMult * chainMult * coachMult * (this.megaPump ? 1.5 : 1)
+      ex.baseCash * weightMult * qMult * comboMult * sneakersMult * chainMult * coachMult * diffCashMult * (this.megaPump ? 1.5 : 1)
     );
     this.save.cash += cashEarned;
 
@@ -930,13 +1121,17 @@ export class IronSparkEngine {
 
   private getSweetSpot(): { start: number; end: number } {
     const wl = this.save.weights[this.exercise];
-    // Heavier weights narrow the sweet spot slightly for fun risk/reward!
-    const width = Math.max(0.14, 0.24 - (wl - 1) * 0.017);
-    if (this.exercise === 'squat') {
+    const diff = this.save.settings?.difficulty ?? 'normal';
+    const diffBonus = diff === 'easy' ? 0.075 : diff === 'hard' ? -0.045 : 0;
+    const width = Math.max(0.095, Math.min(0.34, 0.24 - (wl - 1) * 0.017 + diffBonus));
+    if (this.exercise === 'squat' || this.exercise === 'leg_press') {
       return { start: 0.72 - width * 0.5, end: 0.72 + width * 0.5 };
     }
-    if (this.exercise === 'bench') {
+    if (this.exercise === 'bench' || this.exercise === 'lat_pulldown') {
       return { start: 0.48 - width * 0.5, end: 0.48 + width * 0.5 };
+    }
+    if (this.exercise === 'pec_fly' || this.exercise === 'cable_push') {
+      return { start: 0.68 - width * 0.5, end: 0.68 + width * 0.5 };
     }
     return { start: 0.6 - width * 0.5, end: 0.6 + width * 0.5 };
   }
@@ -950,6 +1145,7 @@ export class IronSparkEngine {
   }
 
   private addPopup(x: number, y: number, text: string, color: string, scale = 1, isStarburst = false): void {
+    if (this.save.settings && !this.save.settings.showPopups) return;
     this.popups.push({
       id: this.nextPopupId++,
       x: x + (Math.random() - 0.5) * 28,
@@ -1027,10 +1223,15 @@ export class IronSparkEngine {
     } else if (e.code === 'KeyD' || e.code === 'ArrowRight') {
       if (this.exercise === 'treadmill') this.triggerAction('R');
     } else if (e.key === '1') this.selectExercise('curls');
-    else if (e.key === '2') this.selectExercise('bench');
-    else if (e.key === '3') this.selectExercise('squat');
-    else if (e.key === '4') this.selectExercise('abs');
-    else if (e.key === '5') this.selectExercise('treadmill');
+    else if (e.key === '2') this.selectExercise('cable_push');
+    else if (e.key === '3') this.selectExercise('bench');
+    else if (e.key === '4') this.selectExercise('pec_fly');
+    else if (e.key === '5') this.selectExercise('lat_pulldown');
+    else if (e.key === '6') this.selectExercise('squat');
+    else if (e.key === '7') this.selectExercise('leg_press');
+    else if (e.key === '8') this.selectExercise('abs');
+    else if (e.key === '9') this.selectExercise('hanging_raise');
+    else if (e.key === '0') this.selectExercise('treadmill');
     else if (e.code === 'KeyF') this.triggerFlex();
     else if (e.code === 'KeyT') this.toggleShirt();
     else if (e.code === 'KeyW') this.sipWater();
@@ -1060,7 +1261,11 @@ export class IronSparkEngine {
   };
 
   private persist(): void {
-    writeSave(this.save);
+    if (this.activeProfileId) {
+      writeProfileSave(this.activeProfileId, this.save);
+    } else {
+      writeSave(this.save);
+    }
   }
 
   private buildHudState(): HUDState {
@@ -1097,6 +1302,11 @@ export class IronSparkEngine {
       muted: this.save.muted,
       musicMuted: Boolean(this.save.musicMuted),
       hasSave: this.hasSaveOnBoot,
+      profileId: this.activeProfileId,
+      profileName: this.save.name || 'Athlete',
+      avatarAccent: this.save.avatarAccent || PROFILE_ACCENTS[0].color,
+      profiles: listProfiles(),
+      settings: { ...DEFAULT_SETTINGS, ...(this.save.settings ?? {}) },
       dailyQuests: this.save.dailyQuests.map((q) => ({ ...q })),
       totalReps: this.save.totalReps,
       perfectReps: this.save.perfectReps,
@@ -1171,6 +1381,15 @@ export class IronSparkEngine {
     this.repFlash = Math.max(0, this.repFlash - dt * 3.8);
     this.muscleGlowIntensity = Math.max(0, this.muscleGlowIntensity - dt * 1.45);
     this.coachCheer = Math.max(0, this.coachCheer - dt * 0.9);
+    if (this.coachCalloutTimer > 0) {
+      this.coachCalloutTimer -= dt;
+      if (this.coachCalloutTimer <= 0) {
+        this.coachCallout = null;
+        this.coachMood = 'idle';
+      }
+    } else if (this.coachCheer <= 0.05 && this.coachMood !== 'idle') {
+      this.coachMood = 'idle';
+    }
     this.restingTimer = Math.max(0, this.restingTimer - dt);
 
     if (this.poseOverrideTimer > 0) {
@@ -1226,7 +1445,7 @@ export class IronSparkEngine {
       if (this.exercise === 'treadmill') {
         this.sprintSpeed = Math.max(0.12, this.sprintSpeed - dt * 0.24);
         this.posePhase = (this.posePhase + dt * (1.2 + this.sprintSpeed * 3.8)) % 1;
-      } else if (this.exercise === 'abs') {
+      } else if (this.exercise === 'abs' || this.exercise === 'hanging_raise') {
         this.ringScale -= dt * (0.95 + (wl - 1) * 0.11) * speedBoost;
         this.posePhase = Math.max(0, this.posePhase - dt * 2.8);
         if (this.ringScale <= 0.48) {
@@ -1241,8 +1460,13 @@ export class IronSparkEngine {
           this.meterPos = 0;
           this.meterDir = 1;
         }
-        // Smoothly drive animation phase toward meter or decay after rep
-        this.posePhase += ((this.exercise === 'bench' ? 1 - this.meterPos : this.meterPos) - this.posePhase) * Math.min(1, dt * 10);
+        // Smooth asymmetric eccentric/concentric curve (heavy controlled lower, snappy lift!)
+        const rawTarget =
+          this.exercise === 'bench' || this.exercise === 'lat_pulldown'
+            ? 1 - this.meterPos
+            : this.meterPos;
+        const speedMult = rawTarget > this.posePhase ? 12 : 7.5;
+        this.posePhase += (rawTarget - this.posePhase) * Math.min(1, dt * speedMult);
       }
     }
 
@@ -1341,15 +1565,18 @@ export class IronSparkEngine {
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
 
-    // Camera micro-shake on heavy reps
-    const sx = this.screenShake > 0 ? (Math.random() - 0.5) * this.screenShake : 0;
-    const sy = this.screenShake > 0 ? (Math.random() - 0.5) * this.screenShake : 0;
+    // Camera micro-shake on heavy reps (respects Settings -> Screen Shake!)
+    const shakeOn = this.save.settings?.screenShake ?? true;
+    const sx = shakeOn && this.screenShake > 0 ? (Math.random() - 0.5) * this.screenShake : 0;
+    const sy = shakeOn && this.screenShake > 0 ? (Math.random() - 0.5) * this.screenShake : 0;
     ctx.translate(sx, sy);
 
     const floorY = this.getFloorY();
     const overall = getOverallScore(this.save.muscles);
     const tier = getTierForOverall(overall);
 
+    const energyRatio = this.save.energy / this.save.maxEnergy;
+    const wl = this.save.weights[this.exercise];
     drawGymScene(ctx, {
       w: this.w,
       h: this.h,
@@ -1362,11 +1589,15 @@ export class IronSparkEngine {
       megaPump: this.megaPump,
       gymUpgrades: this.save.gymUpgrades,
       coachCheer: this.coachCheer,
+      coachMood: this.coachMood,
+      coachCallout: this.coachCallout,
+      energyRatio,
+      exercise: this.exercise,
+      weightLevel: wl,
       stageShow: this.stageShow,
     });
 
     // Determine character pose & mood
-    const energyRatio = this.save.energy / this.save.maxEnergy;
     let pose: CharacterRenderState['pose'] = this.exercise;
     if (this.screen === 'TITLE_MENU') pose = tier.tier >= 3 ? 'flex' : 'idle';
     else if (this.stageShow) {
@@ -1384,7 +1615,6 @@ export class IronSparkEngine {
     else if (tier.tier <= 1 && this.screen === 'PLAYING') mood = 'nervous';
     else if (tier.tier >= 4) mood = 'confident';
 
-    const wl = this.save.weights[this.exercise];
     const weightRatio = (wl - 1) / 5;
     const charScale = clamp(Math.min(this.w / 1050, this.h / 590), 0.78, 1.24);
 
@@ -1442,7 +1672,7 @@ export class IronSparkEngine {
   private drawExerciseMeter(ctx: CanvasRenderingContext2D, floorY: number, charScale: number): void {
     const cx = this.w / 2;
 
-    if (this.exercise === 'abs') {
+    if (this.exercise === 'abs' || this.exercise === 'hanging_raise') {
       // Shrinking Rhythm Ring above character
       const ry = Math.max(125, floorY - 205 * charScale);
       ctx.save();
@@ -1600,11 +1830,12 @@ export class IronSparkEngine {
     ctx.fill();
     ctx.stroke();
 
-    // Top row: stage title & body percentage
+    // Top row: athlete stage title & body percentage
     ctx.fillStyle = INK;
     ctx.font = '800 12px "Barlow Condensed", sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText(`STAGE ${info.current.index}/${PHYSIQUE_STAGES.length} · ${info.current.name.toUpperCase()}`, x + padX, y + 18);
+    const shortName = (this.save.name || 'HERO').slice(0, 10).toUpperCase();
+    ctx.fillText(`${shortName} · S${info.current.index}/${PHYSIQUE_STAGES.length} ${info.current.name.toUpperCase()}`, x + padX, y + 18);
 
     ctx.textAlign = 'right';
     ctx.fillStyle = info.current.color;
@@ -1734,6 +1965,15 @@ export class IronSparkEngine {
         ctx.arc(0, 0, p.size * 0.55, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
+      } else if (p.kind === 'dust') {
+        const puffScale = 1 + (1 - alpha) * 0.85;
+        ctx.globalAlpha = alpha * 0.52;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.size * 0.65 * puffScale, 0, Math.PI * 2);
+        ctx.arc(-p.size * 0.42 * puffScale, p.size * 0.14, p.size * 0.42 * puffScale, 0, Math.PI * 2);
+        ctx.arc(p.size * 0.44 * puffScale, p.size * 0.1, p.size * 0.38 * puffScale, 0, Math.PI * 2);
+        ctx.fill();
       } else if (p.kind === 'confetti') {
         ctx.fillRect(-p.size * 0.6, -p.size * 0.3, p.size * 1.2, p.size * 0.6);
         ctx.strokeRect(-p.size * 0.6, -p.size * 0.3, p.size * 1.2, p.size * 0.6);

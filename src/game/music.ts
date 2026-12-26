@@ -155,6 +155,7 @@ class MusicEngine {
   private isRunning = false;
   private enabled = true;
   private masterMuted = false;
+  private volume = 0.65;
   private mood: MusicMood = 'title';
 
   // Musical clock state
@@ -187,6 +188,15 @@ class MusicEngine {
   setMasterMuted(muted: boolean): void {
     this.masterMuted = muted;
     this.applyMoodMix();
+  }
+
+  setVolume(volume: number): void {
+    this.volume = Math.max(0, Math.min(1, volume));
+    this.applyMoodMix();
+  }
+
+  getVolume(): number {
+    return this.volume;
   }
 
   isEnabled(): boolean {
@@ -273,7 +283,8 @@ class MusicEngine {
   private applyMoodMix(): void {
     if (!this.ctx || !this.masterGain || !this.masterFilter) return;
     const now = this.ctx.currentTime;
-    const silent = this.masterMuted || !this.enabled;
+    const silent = this.masterMuted || !this.enabled || this.volume <= 0.001;
+    const volScale = this.volume / 0.65;
 
     let targetGain = 0.24;
     let targetCutoff = 14000;
@@ -282,21 +293,23 @@ class MusicEngine {
       targetGain = 0.0001;
       targetCutoff = 450;
     } else if (this.mood === 'title') {
-      targetGain = 0.2;
+      targetGain = 0.2 * volScale;
       targetCutoff = 4200;
     } else if (this.mood === 'paused') {
-      targetGain = 0.14;
+      targetGain = 0.14 * volScale;
       targetCutoff = 760; // Smooth muffled door-closed vibe!
     } else if (this.mood === 'pump') {
-      targetGain = 0.28;
+      targetGain = 0.28 * volScale;
       targetCutoff = 16500;
     } else if (this.mood === 'show') {
-      targetGain = 0.29;
+      targetGain = 0.29 * volScale;
       targetCutoff = 16500;
+    } else {
+      targetGain = 0.24 * volScale;
     }
 
     this.masterGain.gain.cancelScheduledValues(now);
-    this.masterGain.gain.setTargetAtTime(targetGain, now, 0.18);
+    this.masterGain.gain.setTargetAtTime(Math.max(0.0001, targetGain), now, 0.18);
     this.masterFilter.frequency.cancelScheduledValues(now);
     this.masterFilter.frequency.setTargetAtTime(targetCutoff, now, 0.22);
   }

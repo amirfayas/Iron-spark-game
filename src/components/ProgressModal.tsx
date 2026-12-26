@@ -28,7 +28,7 @@ export function ProgressModal({ hud, onClaimQuest, onClose }: ProgressModalProps
           <div className="flex items-center gap-3">
             <Award className="h-6 w-6 text-[#e5a100]" />
             <h2 className="font-display text-3xl font-extrabold tracking-tight text-[#1b1f2a]">
-              Transformation & Quests
+              {hud.profileName}&apos;s Transformation & Quests
             </h2>
           </div>
 

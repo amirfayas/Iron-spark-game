@@ -15,31 +15,38 @@ import {
   Moon,
   Music,
   Plus,
+  Settings,
   Shirt,
   ShoppingBag,
   Sparkles,
   Trophy,
+  Users,
   Volume2,
   VolumeX,
   Zap,
 } from 'lucide-react';
 import { MenuModal } from './components/MenuModal';
+import { ProfileModal } from './components/ProfileModal';
 import { ProgressModal } from './components/ProgressModal';
+import { SettingsModal } from './components/SettingsModal';
 import { ShopModal } from './components/ShopModal';
 import { StageShowModal } from './components/StageShowModal';
-import { EXERCISE_ORDER, EXERCISES } from './game/data';
+import { EXERCISES, MAX_PROFILES, MUSCLE_EXERCISE_GROUPS } from './game/data';
 import { IronSparkEngine } from './game/engine';
 import { HUDState } from './game/types';
 import { startBackgroundUpdateWatcher, UpdateCheckResult } from './game/updater';
 import { GITHUB_EXE_DOWNLOAD_URL } from './game/version';
 
-type ActiveModal = 'none' | 'shop' | 'progress' | 'show' | 'menu';
+type ActiveModal = 'none' | 'shop' | 'progress' | 'show' | 'menu' | 'settings' | 'profiles';
+type MuscleFilterId = (typeof MUSCLE_EXERCISE_GROUPS)[number]['id'];
 
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<IronSparkEngine | null>(null);
   const [hud, setHud] = useState<HUDState | null>(null);
   const [modal, setModal] = useState<ActiveModal>('none');
+  const [profileModalMode, setProfileModalMode] = useState<'create' | 'list'>('list');
+  const [muscleFilter, setMuscleFilter] = useState<MuscleFilterId>('all');
   const [downloadToast, setDownloadToast] = useState<string | null>(null);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
 
@@ -97,6 +104,13 @@ export default function App() {
   const claimableQuests = hud
     ? hud.dailyQuests.filter((q) => !q.claimed && q.progress >= q.target).length
     : 0;
+  const visibleExercises =
+    MUSCLE_EXERCISE_GROUPS.find((g) => g.id === muscleFilter)?.exercises ??
+    MUSCLE_EXERCISE_GROUPS[0].exercises;
+  const openProfiles = useCallback((mode: 'create' | 'list') => {
+    setProfileModalMode(mode);
+    setModal('profiles');
+  }, []);
 
   return (
     <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-[#f4ead2] text-[#1b1f2a]">
@@ -166,6 +180,20 @@ export default function App() {
         <div className="flex items-center gap-2 shrink-0">
           {hud && hud.screen !== 'TITLE_MENU' && (
             <>
+              <button
+                type="button"
+                onClick={() => openProfiles('list')}
+                className="flash-btn hidden items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#fffdf5] px-2.5 py-1.5 text-xs font-extrabold text-[#1b1f2a] xl:flex"
+                title="Switch or Manage Athlete Profiles"
+              >
+                <span
+                  className="inline-flex h-5 w-5 items-center justify-center rounded-md border border-[#1b1f2a] font-display text-xs font-black text-white"
+                  style={{ backgroundColor: hud.avatarAccent }}
+                >
+                  {hud.profileName.slice(0, 1).toUpperCase()}
+                </span>
+                <span className="max-w-[84px] truncate">{hud.profileName}</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setModal('shop')}
@@ -241,12 +269,29 @@ export default function App() {
             {hud?.muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
           </button>
 
+          <button
+            type="button"
+            onClick={() => setModal('settings')}
+            className="flash-btn relative flex h-9 w-9 items-center justify-center rounded-xl bg-[#fffdf5] text-[#1b1f2a]"
+            title="Settings, Profiles, Updates & Credits"
+            aria-label="Open Settings"
+          >
+            <Settings className="h-4 w-4" />
+            {updateInfo?.status === 'update-available' && (
+              <span
+                className="absolute -top-1 -right-1 h-3 w-3 rounded-full border-2 border-[#1b1f2a] bg-[#f24e3e]"
+                aria-hidden="true"
+              />
+            )}
+          </button>
+
           {hud && hud.screen !== 'TITLE_MENU' && (
             <button
               type="button"
               onClick={() => setModal('menu')}
               className="flash-btn flex h-9 w-9 items-center justify-center rounded-xl bg-[#fffdf5] text-[#1b1f2a]"
               aria-label="Open Menu"
+              title="Menu & Updates"
             >
               <Menu className="h-4 w-4" />
             </button>
@@ -334,37 +379,83 @@ export default function App() {
               </p>
             </div>
 
-            <div className="pointer-events-auto flex flex-col items-center gap-3">
+            <div className="pointer-events-auto flex max-w-2xl flex-col items-center gap-3">
+              {hud.profiles.length > 0 && (
+                <div className="flex max-w-full flex-wrap items-center justify-center gap-2">
+                  {hud.profiles.slice(0, 4).map((p) => {
+                    const isActive = p.id === hud.profileId;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => engineRef.current?.switchToProfile(p.id, true)}
+                        className={`flash-btn flex items-center gap-2 rounded-xl px-3 py-1.5 text-left ${
+                          isActive ? 'bg-[#fff8dc]' : 'bg-[#fffdf5]'
+                        }`}
+                      >
+                        <span
+                          className="flex h-7 w-7 items-center justify-center rounded-lg border-2 border-[#1b1f2a] font-display text-sm font-black text-white"
+                          style={{ backgroundColor: p.avatarAccent }}
+                        >
+                          {p.name.slice(0, 1).toUpperCase()}
+                        </span>
+                        <span className="leading-tight">
+                          <span className="block max-w-[92px] truncate text-xs font-extrabold text-[#1b1f2a]">
+                            {p.name}
+                          </span>
+                          <span className="block font-mono text-[10px] font-bold text-[#1b1f2a]/60">
+                            D{p.day} · S{p.stageIndex}/7 · ${p.cash}
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                  {hud.profiles.length > 4 && (
+                    <button
+                      type="button"
+                      onClick={() => openProfiles('list')}
+                      className="flash-btn flex items-center gap-1 rounded-xl bg-[#f4ead2] px-3 py-2 text-xs font-extrabold text-[#1b1f2a]"
+                    >
+                      <Users className="h-3.5 w-3.5" />
+                      All ({hud.profiles.length})
+                    </button>
+                  )}
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center justify-center gap-3">
-                {hud.hasSave ? (
+                {hud.profiles.length > 0 ? (
                   <>
                     <button
                       type="button"
                       onClick={() => engineRef.current?.continueGame()}
                       className="flash-btn rounded-2xl bg-[#f24e3e] px-8 py-3.5 font-display text-3xl font-extrabold tracking-wide text-white"
                     >
-                      Continue (Day {hud.day})
+                      Continue {hud.profileName} (Day {hud.day})
                     </button>
                     <button
                       type="button"
-                      onClick={() => engineRef.current?.startNewGame()}
-                      className="flash-btn rounded-2xl bg-[#fffdf5] px-6 py-3.5 font-display text-2xl font-extrabold text-[#1b1f2a]"
+                      onClick={() =>
+                        openProfiles(hud.profiles.length < MAX_PROFILES ? 'create' : 'list')
+                      }
+                      className="flash-btn flex items-center gap-1.5 rounded-2xl bg-[#fffdf5] px-5 py-3.5 font-display text-2xl font-extrabold text-[#1b1f2a]"
                     >
-                      New Game
+                      <Plus className="h-5 w-5" />
+                      {hud.profiles.length < MAX_PROFILES ? 'New Athlete' : 'Profiles'}
                     </button>
                   </>
                 ) : (
                   <button
                     type="button"
-                    onClick={() => engineRef.current?.startNewGame()}
+                    onClick={() => openProfiles('create')}
                     className="flash-btn rounded-2xl bg-[#f24e3e] px-10 py-3.5 font-display text-3xl font-extrabold tracking-wide text-white"
                   >
                     Play Game
                   </button>
                 )}
               </div>
-              <p className="rounded-lg border-2 border-[#1b1f2a]/70 bg-[#fffdf5]/92 px-3 py-1 text-xs font-bold text-[#1b1f2a]/85">
-                Space / Click to Lift · 1–5 Switch Exercise · F to Flex · Windows EXE via GitHub
+              <p className="rounded-lg border-2 border-[#1b1f2a]/70 bg-[#fffdf5]/92 px-3 py-1 text-center text-xs font-bold text-[#1b1f2a]/85">
+                Space / Click to Lift · 1–9, 0 Switch Station · F Flex · T Shirt · B Music · M Mute
               </p>
             </div>
           </div>
@@ -414,33 +505,66 @@ export default function App() {
 
       {/* BOTTOM WORKOUT DOCK */}
       {hud && hud.screen === 'PLAYING' && (
-        <footer className="z-20 flex shrink-0 flex-wrap items-center justify-between gap-2 border-t-[3px] border-[#1b1f2a] bg-[#fffdf5] px-3 py-2">
-          {/* Exercise Stations */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            {EXERCISE_ORDER.map((id) => {
-              const ex = EXERCISES[id];
-              const active = hud.exercise === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => engineRef.current?.selectExercise(id)}
-                  className={`flash-btn flex items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-extrabold ${
-                    active
-                      ? 'bg-[#1b1f2a] text-[#fffdf5]'
-                      : 'bg-[#f4ead2] text-[#1b1f2a] hover:bg-[#eaddbd]'
-                  }`}
-                >
-                  <span
-                    className="inline-block h-2.5 w-2.5 rounded-full"
-                    style={{ backgroundColor: ex.accentColor }}
-                  />
-                  <span className="hidden sm:inline font-mono text-[10px] opacity-70">{ex.keyHint}</span>
-                  <span>{ex.shortName}</span>
-                </button>
-              );
-            })}
+        <footer className="z-20 flex shrink-0 flex-col gap-1.5 border-t-[3px] border-[#1b1f2a] bg-[#fffdf5] px-3 py-2">
+          {/* Row 1: Muscle Group Filters + Active Station Row */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+              {MUSCLE_EXERCISE_GROUPS.map((grp) => {
+                const active = muscleFilter === grp.id;
+                return (
+                  <button
+                    key={grp.id}
+                    type="button"
+                    onClick={() => setMuscleFilter(grp.id)}
+                    className={`whitespace-nowrap rounded-lg border-2 border-[#1b1f2a] px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide transition-colors ${
+                      active ? 'text-white' : 'bg-[#f4ead2] text-[#1b1f2a] hover:bg-[#eaddbd]'
+                    }`}
+                    style={active ? { backgroundColor: grp.color } : undefined}
+                  >
+                    {grp.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="hidden items-center gap-1 text-[10px] font-bold text-[#1b1f2a]/60 md:flex">
+              <span>{currentEx.name}</span>
+              <span>·</span>
+              <span>{currentEx.targetLabel}</span>
+            </div>
           </div>
+
+          {/* Row 2: Exercise Stations + Weight + Quick Actions */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {/* Exercise Stations */}
+            <div className="comic-scroll flex max-w-full flex-1 items-center gap-1.5 overflow-x-auto pb-0.5">
+              {visibleExercises.map((id) => {
+                const ex = EXERCISES[id];
+                const active = hud.exercise === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => engineRef.current?.selectExercise(id)}
+                    className={`flash-btn flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-xs font-extrabold ${
+                      active
+                        ? 'bg-[#1b1f2a] text-[#fffdf5]'
+                        : 'bg-[#f4ead2] text-[#1b1f2a] hover:bg-[#eaddbd]'
+                    }`}
+                    title={`${ex.name} (${ex.targetLabel}) — Key ${ex.keyHint}`}
+                  >
+                    <span
+                      className="inline-block h-2.5 w-2.5 rounded-full"
+                      style={{ backgroundColor: ex.accentColor }}
+                    />
+                    <span className="hidden sm:inline font-mono text-[10px] opacity-70">
+                      {ex.keyHint}
+                    </span>
+                    <span>{ex.shortName}</span>
+                  </button>
+                );
+              })}
+            </div>
 
           {/* Weight Control */}
           <div className="flex items-center gap-1.5">
@@ -517,6 +641,7 @@ export default function App() {
               Rest
             </button>
           </div>
+          </div>
         </footer>
       )}
 
@@ -553,7 +678,36 @@ export default function App() {
           onToggleMute={() => engineRef.current?.toggleMute()}
           onDownloadStandalone={handleDownloadStandalone}
           onReturnTitle={() => engineRef.current?.returnToTitle()}
-          onResetGame={() => engineRef.current?.startNewGame()}
+          onResetGame={() => engineRef.current?.resetCurrentProfile()}
+          onClose={() => setModal('none')}
+        />
+      )}
+      {hud && modal === 'settings' && (
+        <SettingsModal
+          hud={hud}
+          initialUpdateState={updateInfo}
+          onUpdateStateChange={(res) => setUpdateInfo(res)}
+          onUpdateSettings={(patch) => engineRef.current?.updateSettings(patch)}
+          onToggleMute={() => engineRef.current?.toggleMute()}
+          onToggleMusic={() => engineRef.current?.toggleMusic()}
+          onRenameProfile={(name, accent) => engineRef.current?.renameActiveProfile(name, accent)}
+          onSwitchProfile={(id) => engineRef.current?.switchToProfile(id, true)}
+          onDeleteProfile={(id) => engineRef.current?.deleteProfileById(id)}
+          onOpenCreateProfile={() => openProfiles('create')}
+          onResetCurrentProfile={() => engineRef.current?.resetCurrentProfile()}
+          onReturnTitle={() => engineRef.current?.returnToTitle()}
+          onClose={() => setModal('none')}
+        />
+      )}
+      {hud && modal === 'profiles' && (
+        <ProfileModal
+          profiles={hud.profiles}
+          activeProfileId={hud.profileId}
+          initialMode={profileModalMode}
+          allowClose={true}
+          onCreateProfile={(name, accent) => engineRef.current?.createAndStartProfile(name, accent)}
+          onSelectProfile={(id) => engineRef.current?.switchToProfile(id, true)}
+          onDeleteProfile={(id) => engineRef.current?.deleteProfileById(id)}
           onClose={() => setModal('none')}
         />
       )}

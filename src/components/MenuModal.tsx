@@ -10,7 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { HUDState } from '../game/types';
-import { checkForGitHubUpdate, downloadFileFromUrl, UpdateCheckResult } from '../game/updater';
+import { checkForGitHubUpdate, triggerUpdateDownload, UpdateCheckResult } from '../game/updater';
 import { APP_VERSION, GITHUB_EXE_DOWNLOAD_URL, GITHUB_RELEASES_URL } from '../game/version';
 
 interface MenuModalProps {
@@ -47,12 +47,14 @@ export function MenuModal({
   const handleDownloadUpdate = async () => {
     if (!updateState || updateState.status !== 'update-available') return;
     setDownloadingUpdate(true);
-    const ok = await downloadFileFromUrl(updateState.rawUrl, `IronSpark-v${updateState.latestVersion}.html`);
-    setDownloadingUpdate(false);
-    if (!ok) {
+    const res = await triggerUpdateDownload(updateState);
+    if (res.mode !== 'restarting') {
+      setDownloadingUpdate(false);
+    }
+    if (!res.ok) {
       setUpdateState({
         ...updateState,
-        notes: 'Direct download blocked — use the GitHub Release link below.',
+        notes: res.message,
       });
     }
   };
@@ -86,11 +88,13 @@ export function MenuModal({
           <div className="grid grid-cols-2 gap-1.5 rounded-xl border-2 border-[#1b1f2a]/12 bg-[#f9f3e3] p-3 text-xs">
             <span><strong>Space / Click:</strong> Lift Rep</span>
             <span><strong>A / D:</strong> Sprint Stride</span>
-            <span><strong>1–5:</strong> Switch Station</span>
+            <span><strong>1–9, 0:</strong> Switch Station</span>
             <span><strong>F:</strong> Flex Pose</span>
             <span><strong>T:</strong> Shirt Off / On</span>
             <span><strong>W:</strong> Sip Water</span>
             <span><strong>R:</strong> Rest Next Day</span>
+            <span><strong>B:</strong> Music On / Off</span>
+            <span><strong>M:</strong> Mute All</span>
           </div>
         </div>
 

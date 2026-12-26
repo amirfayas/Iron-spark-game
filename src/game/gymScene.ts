@@ -2,6 +2,8 @@ import { StageShowState } from './types';
 
 const INK = '#1B1F2A';
 
+export type CoachMood = 'idle' | 'cheer' | 'hype' | 'wobble' | 'tired' | 'heavy';
+
 export interface GymSceneParams {
   w: number;
   h: number;
@@ -14,11 +16,34 @@ export interface GymSceneParams {
   megaPump: boolean;
   gymUpgrades: string[];
   coachCheer: number; // 0..1
+  coachMood?: CoachMood;
+  coachCallout?: string | null;
+  energyRatio?: number;
+  exercise?: string;
+  weightLevel?: number;
   stageShow: StageShowState | null;
 }
 
 export function drawGymScene(ctx: CanvasRenderingContext2D, p: GymSceneParams): void {
-  const { w, h, time, floorY, tier, day, overall, combo, megaPump, gymUpgrades, coachCheer, stageShow } = p;
+  const {
+    w,
+    h,
+    time,
+    floorY,
+    tier,
+    day,
+    overall,
+    combo,
+    megaPump,
+    gymUpgrades,
+    coachCheer,
+    coachMood = 'idle',
+    coachCallout = null,
+    energyRatio = 1,
+    exercise = 'curls',
+    weightLevel = 1,
+    stageShow,
+  } = p;
 
   const hasMirrors = gymUpgrades.includes('gym_mirrors');
   const hasGoldRack = gymUpgrades.includes('gym_rack');
@@ -210,25 +235,45 @@ export function drawGymScene(ctx: CanvasRenderingContext2D, p: GymSceneParams): 
     ctx.restore();
   }
 
-  // --- ANIMATED WALL CLOCK ---
+  // --- ANIMATED WALL CLOCK (with hour tick marks & sweep second hand) ---
   const clockX = w * 0.26;
   const clockY = Math.max(48, winTop + 26);
   ctx.save();
   ctx.translate(clockX, clockY);
   ctx.fillStyle = '#FFFDF5';
   ctx.strokeStyle = INK;
-  ctx.lineWidth = 3;
+  ctx.lineWidth = 3.2;
   ctx.beginPath();
-  ctx.arc(0, 0, 22, 0, Math.PI * 2);
+  ctx.arc(0, 0, 24, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
-  ctx.lineWidth = 2.5;
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    ctx.strokeStyle = i % 3 === 0 ? INK : 'rgba(27,31,42,0.45)';
+    ctx.lineWidth = i % 3 === 0 ? 2.4 : 1.4;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * 17, Math.sin(a) * 17);
+    ctx.lineTo(Math.cos(a) * 20.5, Math.sin(a) * 20.5);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.6;
   ctx.beginPath();
   ctx.moveTo(0, 0);
-  ctx.lineTo(Math.cos(time * 0.4) * 10, Math.sin(time * 0.4) * 10);
+  ctx.lineTo(Math.cos(time * 0.12 - Math.PI / 2) * 10, Math.sin(time * 0.12 - Math.PI / 2) * 10);
   ctx.moveTo(0, 0);
-  ctx.lineTo(Math.cos(time * 2.4) * 15, Math.sin(time * 2.4) * 15);
+  ctx.lineTo(Math.cos(time * 0.7 - Math.PI / 2) * 15, Math.sin(time * 0.7 - Math.PI / 2) * 15);
   ctx.stroke();
+  ctx.strokeStyle = '#F24E3E';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(Math.cos(time * 3.1 - Math.PI / 2) * 17, Math.sin(time * 3.1 - Math.PI / 2) * 17);
+  ctx.stroke();
+  ctx.fillStyle = INK;
+  ctx.beginPath();
+  ctx.arc(0, 0, 2.5, 0, Math.PI * 2);
+  ctx.fill();
   ctx.restore();
 
   // --- SWAYING PUNCHING BAG ---
@@ -336,71 +381,428 @@ export function drawGymScene(ctx: CanvasRenderingContext2D, p: GymSceneParams): 
   }
   ctx.restore();
 
-  // --- REACTIVE NPC COACH (Right side!) ---
-  const coachX = w * 0.81;
-  const coachY = floorY + 6;
+  // --- CHALK BOWL STAND (left side of lifting platform) ---
+  if (w > 640) {
+    const chX = w / 2 - platW * 0.52 - 34;
+    const chY = floorY + 8;
+    ctx.save();
+    ctx.translate(chX, chY);
+    ctx.fillStyle = 'rgba(27,31,42,0.18)';
+    ctx.beginPath();
+    ctx.ellipse(0, 3, 18, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#475569';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.5;
+    ctx.fillRect(-4, -46, 8, 46);
+    ctx.strokeRect(-4, -46, 8, 46);
+    ctx.beginPath();
+    ctx.roundRect(-14, -4, 28, 6, 3);
+    ctx.fill();
+    ctx.stroke();
+    // Bowl basin
+    ctx.fillStyle = '#334155';
+    ctx.beginPath();
+    ctx.roundRect(-16, -58, 32, 14, 5);
+    ctx.fill();
+    ctx.stroke();
+    // White chalk mound
+    ctx.fillStyle = '#FFFDF5';
+    ctx.beginPath();
+    ctx.arc(0, -58, 12, Math.PI, 0, false);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // --- WATER COOLER DISPENSER (right rear wall) ---
+  if (w > 780) {
+    const wcX = w * 0.72;
+    const wcY = floorY - 2;
+    ctx.save();
+    ctx.translate(wcX, wcY);
+    ctx.fillStyle = '#FFFDF5';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.roundRect(-16, -56, 32, 56, 4);
+    ctx.fill();
+    ctx.stroke();
+    // Hot & cold taps
+    ctx.fillStyle = '#2E86DE';
+    ctx.fillRect(-8, -38, 6, 7);
+    ctx.fillStyle = '#F24E3E';
+    ctx.fillRect(2, -38, 6, 7);
+    // Blue jug with rising animated bubble
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.72)';
+    ctx.beginPath();
+    ctx.roundRect(-14, -88, 28, 34, 8);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.65)';
+    const bY = -62 - ((time * 14) % 22);
+    ctx.beginPath();
+    ctx.arc(-4 + Math.sin(time * 3) * 2, bY, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.38)';
+    ctx.fillRect(-10, -82, 5, 22);
+    ctx.restore();
+  }
+
+  // --- EXPRESSIVE REACTIVE NPC COACH / SPOTTER ASSISTANT ("Coach Gus") ---
+  const coachX = Math.min(w - 64, w * 0.81);
+  const coachY = floorY + 8;
+  const isCheering = coachCheer > 0.14 || coachMood === 'cheer' || coachMood === 'hype' || megaPump;
+  const isWobble = coachMood === 'wobble';
+  const isHeavy = coachMood === 'heavy' || weightLevel >= 5;
+  const isLowEn = coachMood === 'tired' || energyRatio < 0.24;
+  const bounceFreq = isCheering ? 12.5 : isWobble ? 18 : 2.8;
+  const bounceAmp = isCheering ? 12 : isWobble ? 5 : 2.5;
+  const coachBob = Math.abs(Math.sin(time * bounceFreq)) * bounceAmp;
+  const coachLean = isWobble
+    ? Math.sin(time * 24) * 0.08
+    : isCheering
+    ? Math.sin(time * 9) * 0.05
+    : isHeavy
+    ? -0.05
+    : Math.sin(time * 2.2) * 0.015;
+  const whistleSwing = Math.sin(time * (isCheering ? 14 : 3.2)) * (isCheering ? 0.28 : 0.06);
+  const blinkNow = Math.sin(time * 1.7 + 0.6) > 0.96;
+
   ctx.save();
-  ctx.translate(coachX, coachY - Math.abs(Math.sin(time * (coachCheer > 0.2 ? 12 : 2.5))) * (coachCheer > 0.2 ? 14 : 3));
-  // Shadow
-  ctx.fillStyle = 'rgba(27,31,42,0.22)';
+  ctx.translate(coachX, coachY);
+
+  // Grounded elliptical shadow (reacts to bounce height!)
+  ctx.fillStyle = 'rgba(27,31,42,0.24)';
   ctx.beginPath();
-  ctx.ellipse(0, 4, 28, 8, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 4, 30 - coachBob * 0.4, 8, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Coach body (chubby friendly retro coach with whistle!)
+  ctx.translate(0, -coachBob);
+  ctx.rotate(coachLean);
+
+  // Sneakers
+  ctx.fillStyle = '#FFFDF5';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.roundRect(-22, -10, 18, 11, 4);
+  ctx.roundRect(4, -10, 18, 11, 4);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#F24E3E';
+  ctx.fillRect(-19, -4, 14, 3);
+  ctx.fillRect(7, -4, 14, 3);
+
+  // Tracksuit legs with side white stripes
+  ctx.fillStyle = '#1E293B';
+  ctx.beginPath();
+  ctx.roundRect(-17, -34, 13, 27, 4);
+  ctx.roundRect(4, -34, 13, 27, 4);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = hasVipCoach ? '#F7B801' : '#FFFDF5';
+  ctx.fillRect(-15, -31, 2.5, 20);
+  ctx.fillRect(12.5, -31, 2.5, 20);
+
+  // Right arm (background waving/cheering arm OR pointing!)
+  const rArmAngle = isCheering
+    ? -2.25 + Math.sin(time * 14) * 0.35
+    : isWobble
+    ? -1.6 + Math.sin(time * 20) * 0.25
+    : -0.35 + Math.sin(time * 2.5) * 0.08;
+  ctx.save();
+  ctx.translate(19, -68);
+  ctx.rotate(rArmAngle);
+  ctx.fillStyle = hasVipCoach ? '#F7B801' : '#2E86DE';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.roundRect(-6, -4, 12, 26, 6);
+  ctx.fill();
+  ctx.stroke();
+  // Hand
+  ctx.fillStyle = '#EBB28A';
+  ctx.beginPath();
+  ctx.arc(0, 24, 6.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  // Coach torso (friendly retro athletic coach with collar & stripe!)
   ctx.fillStyle = hasVipCoach ? '#F7B801' : '#2E86DE';
   ctx.strokeStyle = INK;
   ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.roundRect(-22, -74, 44, 52, 16);
+  ctx.roundRect(-24, -78, 48, 48, 16);
   ctx.fill();
   ctx.stroke();
-  // Legs
-  ctx.fillStyle = '#1B1F2A';
-  ctx.fillRect(-15, -26, 12, 26);
-  ctx.fillRect(3, -26, 12, 26);
-  // Head
-  ctx.fillStyle = '#EBB28A';
+  // Polo stripe across chest
+  ctx.fillStyle = hasVipCoach ? '#1B1F2A' : '#FFFDF5';
+  ctx.fillRect(-22, -56, 44, 7);
+  ctx.fillStyle = hasVipCoach ? '#F24E3E' : '#F7B801';
+  ctx.fillRect(-22, -49, 44, 3);
+  // Collar V
+  ctx.fillStyle = '#FFFDF5';
   ctx.beginPath();
-  ctx.arc(0, -92, 18, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  // Baseball cap
-  ctx.fillStyle = '#F24E3E';
-  ctx.beginPath();
-  ctx.arc(0, -96, 18, Math.PI, 0, false);
+  ctx.moveTo(-10, -78);
+  ctx.lineTo(0, -67);
+  ctx.lineTo(10, -78);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
+
+  // Swinging lanyard + gleaming silver coach whistle!
+  ctx.save();
+  ctx.translate(0, -77);
+  ctx.rotate(whistleSwing);
+  ctx.strokeStyle = '#F24E3E';
+  ctx.lineWidth = 2.5;
   ctx.beginPath();
-  ctx.roundRect(-24, -99, 26, 6, 3);
+  ctx.moveTo(-8, 0);
+  ctx.lineTo(0, 22);
+  ctx.lineTo(8, 0);
+  ctx.stroke();
+  ctx.fillStyle = '#DCE4EC';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(-6, 20, 12, 7, 3);
   ctx.fill();
   ctx.stroke();
-  // Big mustache
-  ctx.fillStyle = '#3B281E';
   ctx.beginPath();
-  ctx.ellipse(-6, -86, 7, 3.5, -0.2, 0, Math.PI * 2);
-  ctx.ellipse(6, -86, 7, 3.5, 0.2, 0, Math.PI * 2);
+  ctx.arc(-4, 24, 3.5, 0, Math.PI * 2);
   ctx.fill();
+  ctx.stroke();
+  ctx.restore();
 
-  // Holding up "10!" paddle on combos/cheers!
-  if (coachCheer > 0.1 || combo >= 3) {
-    ctx.save();
-    ctx.translate(-34, -84 - Math.sin(time * 16) * 5);
-    ctx.rotate(-0.12);
-    ctx.fillStyle = '#FFFDF5';
+  // Head + ears
+  ctx.fillStyle = '#EBB28A';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.8;
+  ctx.beginPath();
+  ctx.arc(-17, -96, 5, 0, Math.PI * 2);
+  ctx.arc(17, -96, 5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, -96, 19, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Expressive eyes (looking slightly left toward the athlete!)
+  if (blinkNow) {
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 2.4;
     ctx.beginPath();
-    ctx.roundRect(-20, -24, 40, 34, 6);
+    ctx.moveTo(-11, -98);
+    ctx.lineTo(-4, -98);
+    ctx.moveTo(2, -98);
+    ctx.lineTo(9, -98);
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = '#FFFDF5';
+    ctx.beginPath();
+    ctx.arc(-7.5, -98, 4.2, 0, Math.PI * 2);
+    ctx.arc(5.5, -98, 4.2, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = '#F24E3E';
-    ctx.font = '800 22px "Barlow Condensed", sans-serif';
+    const pupilR = isWobble || isCheering ? 2.1 : 2.3;
+    ctx.fillStyle = INK;
+    ctx.beginPath();
+    ctx.arc(-8.6, -98, pupilR, 0, Math.PI * 2);
+    ctx.arc(4.4, -98, pupilR, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Eyebrows expressing mood
+  ctx.strokeStyle = '#3B281E';
+  ctx.lineWidth = 2.8;
+  ctx.lineCap = 'round';
+  if (isWobble) {
+    ctx.beginPath();
+    ctx.moveTo(-12, -104);
+    ctx.lineTo(-4, -107);
+    ctx.moveTo(1, -107);
+    ctx.lineTo(9, -104);
+    ctx.stroke();
+  } else if (isHeavy || isCheering) {
+    ctx.beginPath();
+    ctx.moveTo(-12, -106);
+    ctx.lineTo(-4, -104);
+    ctx.moveTo(1, -104);
+    ctx.lineTo(9, -106);
+    ctx.stroke();
+  } else {
+    ctx.beginPath();
+    ctx.moveTo(-12, -105);
+    ctx.lineTo(-4, -105);
+    ctx.moveTo(1, -105);
+    ctx.lineTo(9, -105);
+    ctx.stroke();
+  }
+
+  // Nose & mouth expression
+  ctx.fillStyle = '#DE966E';
+  ctx.beginPath();
+  ctx.arc(-2, -93, 3.2, 0, Math.PI * 2);
+  ctx.fill();
+  if (isCheering || isWobble) {
+    ctx.fillStyle = '#7F1D1D';
+    ctx.beginPath();
+    ctx.ellipse(-1, -84, isWobble ? 4.5 : 6, isWobble ? 4.5 : 3.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(-1, -87, 5, 0.15, Math.PI - 0.15);
+    ctx.stroke();
+  }
+
+  // Classic handlebar mustache
+  ctx.fillStyle = '#3B281E';
+  ctx.beginPath();
+  ctx.ellipse(-7, -88.5, 8.2, 3.8, -0.22, 0, Math.PI * 2);
+  ctx.ellipse(5, -88.5, 8.2, 3.8, 0.22, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Baseball cap with curved visor & highlight
+  ctx.fillStyle = hasVipCoach ? '#1B1F2A' : '#F24E3E';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.8;
+  ctx.beginPath();
+  ctx.arc(0, -100, 19.5, Math.PI, 0, false);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = hasVipCoach ? '#F7B801' : '#FFFDF5';
+  ctx.beginPath();
+  ctx.arc(-3, -109, 4.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = hasVipCoach ? '#1B1F2A' : '#C92A2A';
+  ctx.beginPath();
+  ctx.roundRect(-27, -103, 29, 7, 3.5);
+  ctx.fill();
+  ctx.stroke();
+
+  // Left arm (holds wooden CLIPBOARD in idle OR raises reaction PADDLE on hits/cues!)
+  const showPaddle = isCheering || combo >= 3 || isWobble || isLowEn;
+  const lArmAngle = showPaddle
+    ? 0.45 + Math.sin(time * (isCheering ? 15 : 6)) * 0.14
+    : 0.18 + Math.sin(time * 2.5) * 0.05;
+  ctx.save();
+  ctx.translate(-20, -68);
+  ctx.rotate(lArmAngle);
+  ctx.fillStyle = hasVipCoach ? '#F7B801' : '#2E86DE';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.roundRect(-6, -4, 12, 26, 6);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#EBB28A';
+  ctx.beginPath();
+  ctx.arc(0, 24, 6.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  if (showPaddle) {
+    // Score / cue reaction paddle!
+    ctx.save();
+    ctx.translate(-12, 24);
+    ctx.rotate(-0.55);
+    ctx.fillStyle = '#8B5A2B';
+    ctx.fillRect(-3, -16, 6, 20);
+    ctx.strokeRect(-3, -16, 6, 20);
+    const padBg = isWobble ? '#FEE2E2' : isLowEn ? '#DBEAFE' : megaPump ? '#FFF5B8' : '#FFFDF5';
+    const padText = isWobble ? 'OOF!' : isLowEn ? 'H₂O!' : megaPump ? '11!' : combo >= 5 ? 'FIRE!' : '10!';
+    const padColor = isWobble ? '#DC2626' : isLowEn ? '#2563EB' : '#F24E3E';
+    ctx.fillStyle = padBg;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.roundRect(-22, -48, 44, 34, 7);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = padColor;
+    ctx.font = '800 20px "Barlow Condensed", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(megaPump ? '11!' : '10!', 0, 1);
+    ctx.fillText(padText, 0, -25);
+    ctx.restore();
+  } else {
+    // Authentic coach wooden clipboard & stopwatch checklist!
+    ctx.save();
+    ctx.translate(-6, 18);
+    ctx.rotate(-0.18);
+    ctx.fillStyle = '#A46D3C';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.roundRect(-12, -16, 24, 30, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#FFFDF5';
+    ctx.fillRect(-9, -11, 18, 22);
+    ctx.fillStyle = '#94A3B8';
+    ctx.fillRect(-5, -18, 10, 5);
+    ctx.strokeStyle = '#64748B';
+    ctx.lineWidth = 1.5;
+    for (let ly = -5; ly <= 7; ly += 5) {
+      ctx.beginPath();
+      ctx.moveTo(-6, ly);
+      ctx.lineTo(6, ly);
+      ctx.stroke();
+    }
     ctx.restore();
   }
+  ctx.restore();
+
+  // Coach speech callout bubble (reacts contextually to current movement!)
+  const activeTip =
+    coachCallout ??
+    (megaPump
+      ? 'PURE POWER!!'
+      : isLowEn
+      ? 'Drink water!'
+      : isWobble
+      ? 'Tight core!'
+      : isHeavy && !stageShow
+      ? 'Control it!'
+      : exercise === 'treadmill' && combo >= 2
+      ? 'FAST FEET!'
+      : null);
+
+  if (activeTip && !stageShow) {
+    ctx.save();
+    ctx.rotate(-coachLean); // Keep bubble upright!
+    ctx.font = '800 12px "Plus Jakarta Sans", sans-serif';
+    const tw = Math.max(66, ctx.measureText(activeTip).width + 20);
+    const bx = -tw / 2 - 14;
+    const by = -148;
+    ctx.fillStyle = megaPump ? '#FFE066' : isWobble ? '#FEE2E2' : '#FFFDF5';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, tw, 26, 9);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-10, by + 25);
+    ctx.lineTo(-4, by + 33);
+    ctx.lineTo(2, by + 25);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = megaPump ? '#FFE066' : isWobble ? '#FEE2E2' : '#FFFDF5';
+    ctx.fillRect(-9, by + 23, 10, 4);
+    ctx.fillStyle = INK;
+    ctx.textAlign = 'center';
+    ctx.fillText(activeTip, bx + tw / 2, by + 17);
+    ctx.restore();
+  }
+
   ctx.restore();
 
   // --- CEILING SPOTLIGHTS (upgraded gym) ---

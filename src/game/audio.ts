@@ -7,6 +7,7 @@ import { ExerciseId } from './types';
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private muted = false;
+  private volume = 0.85;
   private lastPantAt = 0;
 
   setMuted(muted: boolean): void {
@@ -15,6 +16,14 @@ class SoundEngine {
 
   isMuted(): boolean {
     return this.muted;
+  }
+
+  setVolume(volume: number): void {
+    this.volume = Math.max(0, Math.min(1, volume));
+  }
+
+  getVolume(): number {
+    return this.volume;
   }
 
   unlock(): void {
@@ -62,8 +71,9 @@ class SoundEngine {
     if (endFreq !== freq) {
       osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + duration);
     }
+    const scaledGain = Math.max(0.0001, gainLevel * this.volume);
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(gainLevel, now + Math.min(0.015, duration * 0.2));
+    gain.gain.linearRampToValueAtTime(scaledGain, now + Math.min(0.015, duration * 0.2));
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
     osc.connect(gain);
     gain.connect(ctx.destination);
@@ -101,8 +111,9 @@ class SoundEngine {
     filter.Q.setValueAtTime(q, now);
 
     const gain = ctx.createGain();
+    const scaledGain = Math.max(0.0001, gainLevel * this.volume);
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(gainLevel, now + Math.min(0.02, duration * 0.18));
+    gain.gain.linearRampToValueAtTime(scaledGain, now + Math.min(0.02, duration * 0.18));
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     src.connect(filter);
@@ -163,7 +174,7 @@ class SoundEngine {
     bp2.Q.setValueAtTime(5.2, now);
 
     const env = ctx.createGain();
-    const g = opts.gain ?? 0.14;
+    const g = Math.max(0.0001, (opts.gain ?? 0.14) * this.volume);
     env.gain.setValueAtTime(0.0001, now);
     env.gain.linearRampToValueAtTime(g, now + Math.min(0.025, dur * 0.22));
     env.gain.setValueAtTime(g * 0.86, now + dur * 0.55);
@@ -232,16 +243,22 @@ class SoundEngine {
   stationSwitch(id: ExerciseId): void {
     if (id === 'curls') {
       this.clank(false);
-    } else if (id === 'bench') {
+    } else if (id === 'cable_push' || id === 'lat_pulldown') {
+      // Cable pulley zip + pin click
+      this.tone(920, 1280, 0.05, 'triangle', 0.075);
+      this.noise(0.12, 1600, 0.06, 0.02, 2.2, 2400);
+      this.clank(id === 'lat_pulldown');
+    } else if (id === 'bench' || id === 'pec_fly') {
       this.clank(true);
-      this.tone(240, 180, 0.1, 'triangle', 0.08, 0.05);
-    } else if (id === 'squat') {
-      this.heavyThud(0.55);
+      this.tone(id === 'pec_fly' ? 310 : 240, 180, 0.1, 'triangle', 0.08, 0.05);
+    } else if (id === 'squat' || id === 'leg_press') {
+      this.heavyThud(id === 'leg_press' ? 0.72 : 0.55);
+      this.noise(0.11, 520, 0.07, 0.03, 1.5, 900);
       this.clank(true);
-    } else if (id === 'abs') {
-      // Soft gym mat slap
-      this.noise(0.11, 380, 0.12, 0, 1.1);
-      this.tone(170, 90, 0.09, 'sine', 0.12);
+    } else if (id === 'abs' || id === 'hanging_raise') {
+      // Mat slap or steel grip clang
+      this.noise(0.11, id === 'hanging_raise' ? 1150 : 380, 0.11, 0, 1.1);
+      this.tone(id === 'hanging_raise' ? 320 : 170, 95, 0.09, 'sine', 0.11);
     } else {
       // Treadmill startup beep & belt hum
       this.tone(880, 880, 0.06, 'sine', 0.09, 0);
@@ -262,27 +279,42 @@ class SoundEngine {
   exerciseRep(id: ExerciseId, weightLevel: number, perfect: boolean): void {
     const heavy = weightLevel >= 4;
     if (id === 'curls') {
-      // Upward dumbbell whoosh + crisp plate kiss
       this.noise(0.13, 620, 0.065, 0, 1.5, 1650);
       this.tone(perfect ? 420 : 320, perfect ? 640 : 460, 0.09, 'triangle', 0.065, 0.05);
       this.clank(false);
+    } else if (id === 'cable_push') {
+      // Smooth pulley zip + stack click
+      this.noise(0.16, 2200, 0.08, 0, 2.0, 900);
+      this.tone(520, 260, 0.1, 'triangle', 0.075, 0.02);
+      this.tone(heavy ? 190 : 280, 140, 0.08, 'square', 0.055, 0.11);
+    } else if (id === 'lat_pulldown') {
+      // Heavy overhead boom zip + deep stack kiss
+      this.noise(0.18, 1800, 0.09, 0, 1.7, 680);
+      this.clank(heavy);
+      this.heavyThud(0.42);
     } else if (id === 'bench') {
-      // Bar rattle + heavy chest-drive press + metallic ring
       this.noise(0.16, 480, heavy ? 0.11 : 0.08, 0, 1.2, 1300);
       this.tone(160, 92, 0.14, 'triangle', heavy ? 0.14 : 0.09, 0.02);
       this.clank(heavy);
+    } else if (id === 'pec_fly') {
+      // Dual steel arm sweep + cable squeeze ping
+      this.noise(0.15, 760, 0.08, 0, 1.6, 1750);
+      this.tone(280, 440, 0.11, 'triangle', 0.075, 0.03);
+      this.tone(heavy ? 210 : 310, 165, 0.08, 'square', 0.05, 0.12);
     } else if (id === 'squat') {
-      // Deep drive stomp + loaded bar flex bounce
       this.noise(0.17, 360, 0.11, 0, 1.0, 980);
       this.heavyThud(heavy ? 0.95 : 0.58);
       this.tone(125, 210, 0.12, 'triangle', 0.08, 0.05);
-    } else if (id === 'abs') {
-      // Crisp crunch exhale + mat bounce pop
-      this.noise(0.12, 1400, 0.085, 0, 1.8, 600);
-      this.tone(240, 130, 0.08, 'sine', 0.1, 0.01);
+    } else if (id === 'leg_press') {
+      // Industrial hydraulic sled rail slide + heavy plate boom!
+      this.noise(0.2, 420, 0.1, 0, 1.3, 1180);
+      this.heavyThud(heavy ? 1.05 : 0.72);
+      this.clank(heavy);
+    } else if (id === 'abs' || id === 'hanging_raise') {
+      this.noise(0.12, id === 'hanging_raise' ? 1650 : 1400, 0.085, 0, 1.8, 600);
+      this.tone(id === 'hanging_raise' ? 300 : 240, 130, 0.08, 'sine', 0.1, 0.01);
       if (perfect) this.tone(660, 880, 0.08, 'triangle', 0.07, 0.04);
     } else {
-      // Turbo sprint burst step
       this.footstep(true);
       this.noise(0.08, 1200, 0.05, 0.02, 2.2, 2200);
     }

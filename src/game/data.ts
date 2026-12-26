@@ -2,8 +2,10 @@ import {
   DailyQuest,
   ExerciseDef,
   ExerciseId,
+  GameSettings,
   MuscleStats,
   PhysiqueStageDef,
+  PlayerProfileMeta,
   PlayerSave,
   ShopItem,
   StageShowDef,
@@ -11,6 +13,27 @@ import {
 } from './types';
 
 export const SAVE_STORAGE_KEY = 'iron_spark_save_v1';
+export const PROFILES_LIST_KEY = 'iron_spark_profiles_v1';
+export const ACTIVE_PROFILE_KEY = 'iron_spark_active_profile_v1';
+export const PROFILE_SAVE_PREFIX = 'iron_spark_profile_save_';
+export const MAX_PROFILES = 6;
+
+export const DEFAULT_SETTINGS: GameSettings = {
+  sfxVolume: 0.85,
+  musicVolume: 0.65,
+  screenShake: true,
+  showPopups: true,
+  difficulty: 'normal',
+};
+
+export const PROFILE_ACCENTS: Array<{ id: string; label: string; color: string }> = [
+  { id: 'crimson', label: 'Crimson', color: '#F24E3E' },
+  { id: 'cobalt', label: 'Cobalt', color: '#2E86DE' },
+  { id: 'teal', label: 'Teal', color: '#16B5A3' },
+  { id: 'gold', label: 'Gold', color: '#E5A100' },
+  { id: 'orange', label: 'Blaze', color: '#F26419' },
+  { id: 'violet', label: 'Titan', color: '#7C3AED' },
+];
 
 export const TIERS: TierDef[] = [
   {
@@ -133,11 +156,27 @@ export const EXERCISES: Record<ExerciseId, ExerciseDef> = {
     weights: [4, 8, 14, 22, 32, 46],
     mechanicHint: 'Tap SPACE or Click inside the Gold Zone',
   },
+  cable_push: {
+    id: 'cable_push',
+    name: 'Cable Pushdown',
+    shortName: 'Triceps',
+    keyHint: '2',
+    targetLabel: 'Arms',
+    primaryMuscle: 'arms',
+    secondaryMuscle: 'core',
+    energyCost: 6.2,
+    baseGain: 1.65,
+    baseCash: 9,
+    accentColor: '#E11D48',
+    weightUnits: 'kg',
+    weights: [12, 22, 34, 48, 65, 88],
+    mechanicHint: 'Lock the cable bar down right inside the Gold Zone',
+  },
   bench: {
     id: 'bench',
     name: 'Bench Press',
     shortName: 'Bench',
-    keyHint: '2',
+    keyHint: '3',
     targetLabel: 'Chest',
     primaryMuscle: 'chest',
     secondaryMuscle: 'arms',
@@ -149,11 +188,43 @@ export const EXERCISES: Record<ExerciseId, ExerciseDef> = {
     weights: [20, 40, 65, 95, 130, 175],
     mechanicHint: 'Lower & press right as the bar hits the Gold Zone',
   },
+  pec_fly: {
+    id: 'pec_fly',
+    name: 'Pec Deck Fly',
+    shortName: 'Pec Fly',
+    keyHint: '4',
+    targetLabel: 'Chest',
+    primaryMuscle: 'chest',
+    secondaryMuscle: 'arms',
+    energyCost: 6.8,
+    baseGain: 1.72,
+    baseCash: 10,
+    accentColor: '#0284C7',
+    weightUnits: 'kg',
+    weights: [18, 32, 48, 68, 92, 120],
+    mechanicHint: 'Squeeze both fly arms together in the Gold Zone',
+  },
+  lat_pulldown: {
+    id: 'lat_pulldown',
+    name: 'Lat Pulldown',
+    shortName: 'Lats',
+    keyHint: '5',
+    targetLabel: 'Back/Arms',
+    primaryMuscle: 'arms',
+    secondaryMuscle: 'chest',
+    energyCost: 7.4,
+    baseGain: 1.8,
+    baseCash: 11,
+    accentColor: '#6366F1',
+    weightUnits: 'kg',
+    weights: [25, 42, 62, 85, 112, 145],
+    mechanicHint: 'Pull the wide overhead bar down to the Gold Zone',
+  },
   squat: {
     id: 'squat',
     name: 'Power Squats',
     shortName: 'Squats',
-    keyHint: '3',
+    keyHint: '6',
     targetLabel: 'Legs',
     primaryMuscle: 'legs',
     secondaryMuscle: 'core',
@@ -165,11 +236,27 @@ export const EXERCISES: Record<ExerciseId, ExerciseDef> = {
     weights: [25, 50, 80, 115, 160, 220],
     mechanicHint: 'Tap at peak depth to explode upward',
   },
+  leg_press: {
+    id: 'leg_press',
+    name: '45° Leg Press',
+    shortName: 'Leg Press',
+    keyHint: '7',
+    targetLabel: 'Legs',
+    primaryMuscle: 'legs',
+    secondaryMuscle: 'core',
+    energyCost: 8.6,
+    baseGain: 1.95,
+    baseCash: 12,
+    accentColor: '#0D9488',
+    weightUnits: 'kg',
+    weights: [60, 100, 150, 210, 290, 380],
+    mechanicHint: 'Drive the loaded sled up right in the Gold Zone',
+  },
   abs: {
     id: 'abs',
     name: 'Crunch Blitz',
     shortName: 'Abs',
-    keyHint: '4',
+    keyHint: '8',
     targetLabel: 'Core',
     primaryMuscle: 'core',
     energyCost: 5.5,
@@ -180,11 +267,27 @@ export const EXERCISES: Record<ExerciseId, ExerciseDef> = {
     weights: [1, 2, 3, 4, 5, 6],
     mechanicHint: 'Hit each shrinking rhythm ring on the beat',
   },
+  hanging_raise: {
+    id: 'hanging_raise',
+    name: 'Power Tower',
+    shortName: 'Tower',
+    keyHint: '9',
+    targetLabel: 'Core',
+    primaryMuscle: 'core',
+    secondaryMuscle: 'arms',
+    energyCost: 6.5,
+    baseGain: 1.82,
+    baseCash: 10,
+    accentColor: '#EA580C',
+    weightUnits: 'lvl',
+    weights: [1, 2, 3, 4, 5, 6],
+    mechanicHint: 'Hit the rhythm ring at the peak of each leg raise',
+  },
   treadmill: {
     id: 'treadmill',
     name: 'Turbo Sprint',
     shortName: 'Sprint',
-    keyHint: '5',
+    keyHint: '0',
     targetLabel: 'Cardio + $',
     primaryMuscle: 'stamina',
     secondaryMuscle: 'legs',
@@ -198,7 +301,32 @@ export const EXERCISES: Record<ExerciseId, ExerciseDef> = {
   },
 };
 
-export const EXERCISE_ORDER: ExerciseId[] = ['curls', 'bench', 'squat', 'abs', 'treadmill'];
+export const EXERCISE_ORDER: ExerciseId[] = [
+  'curls',
+  'cable_push',
+  'bench',
+  'pec_fly',
+  'lat_pulldown',
+  'squat',
+  'leg_press',
+  'abs',
+  'hanging_raise',
+  'treadmill',
+];
+
+export const MUSCLE_EXERCISE_GROUPS: Array<{
+  id: 'all' | 'arms' | 'chest' | 'legs' | 'core' | 'cardio';
+  label: string;
+  color: string;
+  exercises: ExerciseId[];
+}> = [
+  { id: 'all', label: 'All', color: '#1B1F2A', exercises: EXERCISE_ORDER },
+  { id: 'arms', label: 'Arms/Back', color: '#F24E3E', exercises: ['curls', 'cable_push', 'lat_pulldown'] },
+  { id: 'chest', label: 'Chest', color: '#2E86DE', exercises: ['bench', 'pec_fly'] },
+  { id: 'legs', label: 'Legs', color: '#16B5A3', exercises: ['squat', 'leg_press'] },
+  { id: 'core', label: 'Core', color: '#F26419', exercises: ['abs', 'hanging_raise'] },
+  { id: 'cardio', label: 'Cardio', color: '#E5A100', exercises: ['treadmill'] },
+];
 
 export const SHOP_ITEMS: ShopItem[] = [
   // Supplements
@@ -519,7 +647,17 @@ export function getPhysiqueStageInfo(overall: number): {
 
 export function generateDailyQuests(day: number): DailyQuest[] {
   const scale = 1 + Math.min(4, Math.floor((day - 1) / 2)) * 0.25;
-  const pickStations: ExerciseId[] = ['curls', 'bench', 'squat', 'abs'];
+  const pickStations: ExerciseId[] = [
+    'curls',
+    'cable_push',
+    'bench',
+    'pec_fly',
+    'lat_pulldown',
+    'squat',
+    'leg_press',
+    'abs',
+    'hanging_raise',
+  ];
   const station = pickStations[day % pickStations.length];
   const stName = EXERCISES[station].shortName;
 
@@ -555,10 +693,11 @@ export function generateDailyQuests(day: number): DailyQuest[] {
   ];
 }
 
-export function createInitialSave(): PlayerSave {
+export function createInitialSave(name = 'Athlete', avatarAccent = PROFILE_ACCENTS[0].color): PlayerSave {
   return {
     version: 1,
-    name: 'Ned',
+    name: name.trim().slice(0, 16) || 'Athlete',
+    avatarAccent,
     day: 1,
     cash: 50,
     energy: 100,
@@ -571,9 +710,14 @@ export function createInitialSave(): PlayerSave {
     },
     weights: {
       curls: 1,
+      cable_push: 1,
       bench: 1,
+      pec_fly: 1,
+      lat_pulldown: 1,
       squat: 1,
+      leg_press: 1,
       abs: 1,
+      hanging_raise: 1,
       treadmill: 1,
     },
     totalReps: 0,
@@ -597,24 +741,27 @@ export function createInitialSave(): PlayerSave {
     },
     muted: false,
     musicMuted: false,
+    settings: { ...DEFAULT_SETTINGS },
     soundPack: 1,
   };
 }
 
-export function loadSave(): PlayerSave | null {
+function hydrateSave(raw: string | null): PlayerSave | null {
+  if (!raw) return null;
   try {
-    const raw = window.localStorage.getItem(SAVE_STORAGE_KEY);
-    if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<PlayerSave>;
     if (!parsed || typeof parsed.day !== 'number' || !parsed.muscles) return null;
     const base = createInitialSave();
     return {
       ...base,
       ...parsed,
+      name: (parsed.name || base.name).trim().slice(0, 16) || 'Athlete',
+      avatarAccent: parsed.avatarAccent || base.avatarAccent,
       muscles: { ...base.muscles, ...parsed.muscles },
       weights: { ...base.weights, ...parsed.weights },
       equipped: { ...base.equipped, ...parsed.equipped },
       buffs: { ...base.buffs, ...parsed.buffs },
+      settings: { ...DEFAULT_SETTINGS, ...(parsed.settings ?? {}) },
       unlockedItems: Array.isArray(parsed.unlockedItems)
         ? parsed.unlockedItems
         : base.unlockedItems,
@@ -631,7 +778,149 @@ export function loadSave(): PlayerSave | null {
   }
 }
 
+function buildProfileMeta(id: string, save: PlayerSave): PlayerProfileMeta {
+  const overall = getOverallScore(save.muscles);
+  const tier = getTierForOverall(overall).tier;
+  const stage = getPhysiqueStageInfo(overall).current;
+  return {
+    id,
+    name: save.name || 'Athlete',
+    avatarAccent: save.avatarAccent || PROFILE_ACCENTS[0].color,
+    day: save.day,
+    overall,
+    tier,
+    stageIndex: stage.index,
+    stageName: stage.name,
+    cash: Math.floor(save.cash),
+    trophies: save.trophies.length,
+    lastPlayedAt: Date.now(),
+  };
+}
+
+function writeProfilesList(list: PlayerProfileMeta[]): void {
+  try {
+    window.localStorage.setItem(PROFILES_LIST_KEY, JSON.stringify(list));
+  } catch {
+    // Ignore quota issues
+  }
+}
+
+function migrateLegacySaveIfNeeded(): void {
+  try {
+    const existingRaw = window.localStorage.getItem(PROFILES_LIST_KEY);
+    if (existingRaw) return;
+    const legacy = hydrateSave(window.localStorage.getItem(SAVE_STORAGE_KEY));
+    if (!legacy) return;
+    const id = 'p_legacy_1';
+    window.localStorage.setItem(`${PROFILE_SAVE_PREFIX}${id}`, JSON.stringify(legacy));
+    writeProfilesList([buildProfileMeta(id, legacy)]);
+    window.localStorage.setItem(ACTIVE_PROFILE_KEY, id);
+  } catch {
+    // Ignore storage issues
+  }
+}
+
+export function listProfiles(): PlayerProfileMeta[] {
+  try {
+    migrateLegacySaveIfNeeded();
+    const raw = window.localStorage.getItem(PROFILES_LIST_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as PlayerProfileMeta[];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((p) => p && typeof p.id === 'string' && typeof p.name === 'string')
+      .sort((a, b) => (b.lastPlayedAt || 0) - (a.lastPlayedAt || 0));
+  } catch {
+    return [];
+  }
+}
+
+export function getActiveProfileId(): string | null {
+  try {
+    migrateLegacySaveIfNeeded();
+    return window.localStorage.getItem(ACTIVE_PROFILE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setActiveProfileId(id: string): void {
+  try {
+    window.localStorage.setItem(ACTIVE_PROFILE_KEY, id);
+  } catch {
+    // Ignore
+  }
+}
+
+export function loadProfileSave(id: string): PlayerSave | null {
+  try {
+    return hydrateSave(window.localStorage.getItem(`${PROFILE_SAVE_PREFIX}${id}`));
+  } catch {
+    return null;
+  }
+}
+
+export function writeProfileSave(id: string, save: PlayerSave): void {
+  try {
+    window.localStorage.setItem(`${PROFILE_SAVE_PREFIX}${id}`, JSON.stringify(save));
+    const list = listProfiles();
+    const meta = buildProfileMeta(id, save);
+    const idx = list.findIndex((p) => p.id === id);
+    if (idx >= 0) list[idx] = meta;
+    else list.push(meta);
+    writeProfilesList(list);
+    setActiveProfileId(id);
+  } catch {
+    // Ignore quota issues gracefully
+  }
+}
+
+export function createProfile(
+  name: string,
+  avatarAccent = PROFILE_ACCENTS[0].color
+): { id: string; save: PlayerSave; meta: PlayerProfileMeta } {
+  const cleanName = name.trim().slice(0, 16) || 'Athlete';
+  const id = `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  const save = createInitialSave(cleanName, avatarAccent);
+  const meta = buildProfileMeta(id, save);
+  writeProfileSave(id, save);
+  return { id, save, meta };
+}
+
+export function deleteProfile(id: string): PlayerProfileMeta[] {
+  try {
+    window.localStorage.removeItem(`${PROFILE_SAVE_PREFIX}${id}`);
+    const next = listProfiles().filter((p) => p.id !== id);
+    writeProfilesList(next);
+    if (getActiveProfileId() === id) {
+      if (next[0]) setActiveProfileId(next[0].id);
+      else window.localStorage.removeItem(ACTIVE_PROFILE_KEY);
+    }
+    return next;
+  } catch {
+    return [];
+  }
+}
+
+export function loadSave(): PlayerSave | null {
+  const activeId = getActiveProfileId();
+  if (activeId) {
+    const profileSave = loadProfileSave(activeId);
+    if (profileSave) return profileSave;
+  }
+  try {
+    return hydrateSave(window.localStorage.getItem(SAVE_STORAGE_KEY));
+  } catch {
+    return null;
+  }
+}
+
 export function writeSave(save: PlayerSave): void {
+  const activeId = getActiveProfileId();
+  if (activeId) {
+    writeProfileSave(activeId, save);
+    return;
+  }
   try {
     window.localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(save));
   } catch {
@@ -640,8 +929,13 @@ export function writeSave(save: PlayerSave): void {
 }
 
 export function clearSave(): void {
+  const activeId = getActiveProfileId();
   try {
-    window.localStorage.removeItem(SAVE_STORAGE_KEY);
+    if (activeId) {
+      window.localStorage.removeItem(`${PROFILE_SAVE_PREFIX}${activeId}`);
+    } else {
+      window.localStorage.removeItem(SAVE_STORAGE_KEY);
+    }
   } catch {
     // Ignore
   }
