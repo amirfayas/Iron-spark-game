@@ -146,3 +146,64 @@ export async function downloadFileFromUrl(
     return false;
   }
 }
+
+export function startBackgroundUpdateWatcher(
+  onUpdate: (result: UpdateCheckResult) => void,
+  intervalMs = 10 * 60 * 1000,
+  minFocusGapMs = 60 * 1000
+): () => void {
+  let stopped = false;
+  let lastCheckAt = 0;
+  let foundUpdate = false;
+  let inFlight = false;
+
+  const runCheck = async (force = false): Promise<void> => {
+    if (stopped || foundUpdate || inFlight) return;
+    const now = Date.now();
+    if (!force && now - lastCheckAt < minFocusGapMs) return;
+    inFlight = true;
+    lastCheckAt = now;
+    try {
+      const res = await checkForGitHubUpdate();
+      if (stopped) return;
+      if (res.status === 'update-available') {
+        foundUpdate = true;
+      }
+      onUpdate(res);
+    } finally {
+      inFlight = false;
+    }
+  };
+
+  // Gentle initial check shortly after launch
+  const bootTimer = window.setTimeout(() => {
+    void runCheck(true);
+  }, 2000);
+
+  // Periodic background check while game stays open
+  const pollTimer = window.setInterval(() => {
+    void runCheck(true);
+  }, intervalMs);
+
+  // Check silently when user switches back to the game window/tab
+  const handleVisibility = () => {
+    if (document.visibilityState === 'visible') {
+      void runCheck(false);
+    }
+  };
+  const handleFocus = () => {
+    void runCheck(false);
+  };
+
+  document.addEventListener('visibilitychange', handleVisibility);
+  window.addEventListener('focus', handleFocus);
+
+  return () => {
+    stopped = true;
+    window.clearTimeout(bootTimer);
+    window.clearInterval(pollTimer);
+    document.removeEventListener('visibilitychange', handleVisibility);
+    window.removeEventListener('focus', handleFocus);
+  };
+}
+

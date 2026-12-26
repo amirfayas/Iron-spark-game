@@ -140,7 +140,7 @@ export function ProgressModal({ hud, onClaimQuest, onClose }: ProgressModalProps
                 Before & After Album
               </h3>
               <p className="mt-0.5 text-xs font-semibold text-[#1b1f2a]/65">
-                Snapshots are saved automatically at each body tier.
+                Snapshots are saved automatically at each body detail stage (7 total).
               </p>
 
               <div className="mt-3 grid grid-cols-3 gap-2.5">
@@ -161,10 +161,10 @@ export function ProgressModal({ hud, onClaimQuest, onClose }: ProgressModalProps
                       />
                       <div className="border-t-2 border-[#1b1f2a] bg-[#fffdf5] px-2 py-1 text-center">
                         <p className="truncate text-[11px] font-extrabold text-[#1b1f2a]">
-                          Tier {snap.tier}
+                          {snap.tierName}
                         </p>
                         <p className="font-mono text-[10px] tabular-nums text-[#1b1f2a]/60">
-                          Day {snap.day} · {Math.round(snap.overall)}%
+                          Stage {snap.tier} · {Math.round(snap.overall)}%
                         </p>
                       </div>
                     </div>

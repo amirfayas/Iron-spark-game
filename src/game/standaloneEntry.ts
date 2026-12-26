@@ -1,7 +1,13 @@
 import { EXERCISE_ORDER, EXERCISES, SHOP_ITEMS, STAGE_SHOWS } from './data';
 import { IronSparkEngine } from './engine';
 import { HUDState } from './types';
-import { checkForGitHubUpdate, downloadFileFromUrl, isRunningInDesktopExe, UpdateCheckResult } from './updater';
+import {
+  checkForGitHubUpdate,
+  downloadFileFromUrl,
+  isRunningInDesktopExe,
+  startBackgroundUpdateWatcher,
+  UpdateCheckResult,
+} from './updater';
 import { APP_VERSION, GITHUB_RELEASES_URL } from './version';
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -53,8 +59,8 @@ function mountStandalone(): void {
     renderUI(hud);
   });
 
-  // Check GitHub quietly on boot
-  void checkForGitHubUpdate().then((res) => {
+  // Check GitHub silently in the background (launch, every 10 min, and on focus)
+  startBackgroundUpdateWatcher((res) => {
     updateResult = res;
     if (lastHud && res.status === 'update-available') renderUI(lastHud, true);
   });
@@ -273,7 +279,7 @@ function mountStandalone(): void {
           img.src = sn.dataUrl;
           img.alt = sn.tierName;
           sc.appendChild(img);
-          sc.appendChild(el('div', '', `T${sn.tier} · Day ${sn.day}`));
+          sc.appendChild(el('div', '', `S${sn.tier} · ${sn.tierName}`));
           snapWrap.appendChild(sc);
         });
         body.appendChild(snapWrap);
@@ -395,13 +401,19 @@ function mountStandalone(): void {
       wRow.append(minus, wLabel, plus);
 
       const qRow = el('div', 'is-row');
+      const shirtBtn = el(
+        'button',
+        `is-btn ${hud.equipped.top === 'shirtless' ? 'is-red' : 'is-gold'}`,
+        hud.equipped.top === 'shirtless' ? 'Shirt On' : 'Shirt Off'
+      );
+      shirtBtn.onclick = () => engine.toggleShirt();
       const flex = el('button', 'is-btn is-gold', 'Flex');
       flex.onclick = () => engine.triggerFlex();
       const water = el('button', 'is-btn is-blue', 'Water');
       water.onclick = () => engine.sipWater();
       const rest = el('button', 'is-btn', 'Rest');
       rest.onclick = () => engine.restNextDay();
-      qRow.append(flex, water, rest);
+      qRow.append(shirtBtn, flex, water, rest);
 
       dock.append(exRow, wRow, qRow);
     } else {

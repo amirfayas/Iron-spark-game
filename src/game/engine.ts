@@ -7,12 +7,13 @@ import {
   generateDailyQuests,
   getNextTier,
   getOverallScore,
+  getPhysiqueStageInfo,
   getTierForOverall,
   loadSave,
+  PHYSIQUE_STAGES,
   QUOTES,
   SHOP_ITEMS,
   STAGE_SHOWS,
-  TIERS,
   writeSave,
 } from './data';
 import { drawGymScene } from './gymScene';
@@ -25,6 +26,7 @@ import {
   GameScreen,
   HairStyle,
   HUDState,
+  MuscleStats,
   Particle,
   PlayerSave,
   SpeechBubble,
@@ -84,6 +86,9 @@ export class IronSparkEngine {
   private blinkAmount = 0;
   private moodOverride: CharacterMood | null = null;
   private moodTimer = 0;
+  private muscleGlowGroup: keyof MuscleStats | null = null;
+  private muscleGlowIntensity = 0;
+  private lastPhysiqueStageIdx = 1;
 
   // Timing minigame state
   private meterPos = 0.08;
@@ -114,6 +119,7 @@ export class IronSparkEngine {
     const loaded = loadSave();
     this.hasSaveOnBoot = Boolean(loaded);
     this.save = loaded ?? createInitialSave();
+    this.lastPhysiqueStageIdx = getPhysiqueStageInfo(getOverallScore(this.save.muscles)).current.index;
     sound.setMuted(this.save.muted);
 
     this.resize();
@@ -155,7 +161,7 @@ export class IronSparkEngine {
 
   startNewGame(): void {
     sound.unlock();
-    sound.flex();
+    sound.startGame();
     clearSave();
     this.save = createInitialSave();
     this.hasSaveOnBoot = true;
@@ -166,9 +172,10 @@ export class IronSparkEngine {
     this.combo = 0;
     this.stageShow = null;
     this.tierUpBanner = null;
-    this.poseOverride = 'flex';
-    this.poseOverrideTimer = 0.8;
-    this.captureSnapshot(TIERS[0]);
+    this.poseOverride = null;
+    this.poseOverrideTimer = 0;
+    this.lastPhysiqueStageIdx = 1;
+    this.captureStageSnapshot(PHYSIQUE_STAGES[0].index, PHYSIQUE_STAGES[0].name, PHYSIQUE_STAGES[0].color);
     this.say(pick(QUOTES.skinny), 'normal', 2.8);
     this.persist();
     this.emitHud();
@@ -181,8 +188,10 @@ export class IronSparkEngine {
     this.stageShow = null;
     if (this.save.snapshots.length === 0) {
       const ov = getOverallScore(this.save.muscles);
-      this.captureSnapshot(getTierForOverall(ov));
+      const st = getPhysiqueStageInfo(ov).current;
+      this.captureStageSnapshot(st.index, st.name, st.color);
     }
+    this.lastPhysiqueStageIdx = getPhysiqueStageInfo(getOverallScore(this.save.muscles)).current.index;
     this.say('Back to the iron! Let’s grow!', 'hype', 2.4);
     this.emitHud();
   }
@@ -196,7 +205,12 @@ export class IronSparkEngine {
 
   setPaused(paused: boolean): void {
     if (this.screen === 'STAGE_SHOW' || this.screen === 'TITLE_MENU') return;
-    this.screen = paused ? 'PAUSED' : 'PLAYING';
+    const nextScreen = paused ? 'PAUSED' : 'PLAYING';
+    if (nextScreen !== this.screen) {
+      if (paused) sound.modalOpen();
+      else sound.modalClose();
+    }
+    this.screen = nextScreen;
     this.emitHud();
   }
 
@@ -213,7 +227,7 @@ export class IronSparkEngine {
   selectExercise(id: ExerciseId): void {
     if (this.screen !== 'PLAYING') return;
     sound.unlock();
-    sound.clank(false);
+    sound.stationSwitch(id);
     this.exercise = id;
     this.posePhase = 0;
     this.poseDir = 1;
@@ -234,8 +248,10 @@ export class IronSparkEngine {
     const next = clamp(cur + delta, 1, 6);
     if (next !== cur) {
       this.save.weights[this.exercise] = next;
-      sound.clank(next >= 4);
+      sound.weightChange(delta > 0, next);
+      const tier = getTierForOverall(getOverallScore(this.save.muscles)).tier;
       if (next >= 5) {
+        if (tier <= 2) sound.boneCreak();
         this.say(pick(QUOTES.heavy), 'pain', 1.9);
       }
       this.persist();
@@ -245,7 +261,8 @@ export class IronSparkEngine {
 
   triggerFlex(): void {
     sound.unlock();
-    sound.flex();
+    const tier = getTierForOverall(getOverallScore(this.save.muscles)).tier;
+    sound.flex(tier);
     this.poseOverride = 'flex';
     this.poseOverrideTimer = 1.25;
     this.moodOverride = 'confident';
@@ -261,9 +278,39 @@ export class IronSparkEngine {
     this.emitHud();
   }
 
+  toggleShirt(): void {
+    sound.unlock();
+    const overall = getOverallScore(this.save.muscles);
+    const tier = getTierForOverall(overall).tier;
+    const currentlyOff = this.save.equipped.top === 'shirtless';
+    sound.shirtToggle(!currentlyOff);
+
+    if (currentlyOff) {
+      this.save.equipped.top = tier >= 2 ? 'red_tank' : 'oversized_tee';
+      this.say(tier >= 3 ? 'Back in the shirt... barely fits!' : 'Okay, shirt back on!', 'normal', 1.8);
+      this.addPopup(this.w / 2, this.getFloorY() - 220, 'SHIRT ON', '#2E86DE', 1.05);
+    } else {
+      this.save.equipped.top = 'shirtless';
+      if (tier <= 1) {
+        this.say('Whoa... kinda chilly in this gym!', 'pain', 2.2);
+      } else if (tier === 2) {
+        this.say('Check out those starter abs!', 'hype', 2.1);
+      } else {
+        this.say('Let the guns breathe!!', 'hype', 2.2);
+      }
+      this.addPopup(this.w / 2, this.getFloorY() - 220, 'SHIRT OFF!', '#F7B801', 1.2, true);
+      this.spawnBurst(this.w / 2, this.getFloorY() - 180, '#FFE066', 12, 'spark');
+    }
+
+    this.squashX = 1.09;
+    this.squashY = 0.93;
+    this.persist();
+    this.emitHud();
+  }
+
   sipWater(): void {
     sound.unlock();
-    sound.drink();
+    sound.drink('water');
     this.save.energy = clamp(this.save.energy + 35, 0, this.save.maxEnergy);
     this.lowEnergyHint = false;
     this.moodOverride = 'confident';
@@ -278,7 +325,8 @@ export class IronSparkEngine {
   restNextDay(): void {
     if (this.screen !== 'PLAYING') return;
     sound.unlock();
-    sound.rest();
+    const tier = getTierForOverall(getOverallScore(this.save.muscles)).tier;
+    sound.rest(tier);
     this.restingTimer = 1.1;
     this.save.day += 1;
     this.save.energy = this.save.maxEnergy;
@@ -304,20 +352,22 @@ export class IronSparkEngine {
     // Supplements are repeatable consumables
     if (item.category === 'supplements') {
       if (item.price > 0 && this.save.cash < item.price) {
-        sound.miss();
+        sound.errorBuzz();
         return { ok: false, message: 'Not enough cash!' };
       }
       this.save.cash -= item.price;
-      sound.drink();
       if (item.id === 'supp_water') {
+        sound.drink('water');
         this.save.energy = clamp(this.save.energy + 35, 0, this.save.maxEnergy);
         this.addPopup(this.w / 2, this.getFloorY() - 220, '+35 ENERGY', '#2E86DE', 1.2);
       } else if (item.id === 'supp_protein') {
+        sound.drink('protein');
         this.save.energy = clamp(this.save.energy + 65, 0, this.save.maxEnergy);
         this.save.buffs.proteinTimer = Math.max(this.save.buffs.proteinTimer, 30);
         this.addPopup(this.w / 2, this.getFloorY() - 220, 'PROTEIN BOOST +30%!', '#16B5A3', 1.3, true);
         this.say('Tastes like chocolate gainz!', 'hype', 2.0);
       } else if (item.id === 'supp_preworkout') {
+        sound.drink('preworkout');
         this.save.energy = this.save.maxEnergy;
         this.save.buffs.preWorkoutTimer = Math.max(this.save.buffs.preWorkoutTimer, 25);
         this.pump = clamp(this.pump + 55, 0, 100);
@@ -325,6 +375,7 @@ export class IronSparkEngine {
         this.addPopup(this.w / 2, this.getFloorY() - 220, 'SPARK OVERDRIVE!', '#F24E3E', 1.35, true);
         this.say('I CAN HEAR COLORS!!', 'hype', 2.2);
       } else if (item.id === 'supp_creatine') {
+        sound.drink('creatine');
         this.save.buffs.creatineTimer = Math.max(this.save.buffs.creatineTimer, 50);
         this.addPopup(this.w / 2, this.getFloorY() - 220, 'CREATINE +60% GROWTH!', '#E5A100', 1.3, true);
         this.say('Muscles drinking water like sponges!', 'hype', 2.2);
@@ -341,7 +392,7 @@ export class IronSparkEngine {
         return { ok: true, message: 'Already installed!' };
       }
       if (this.save.cash < item.price) {
-        sound.miss();
+        sound.errorBuzz();
         return { ok: false, message: 'Need more cash!' };
       }
       this.save.cash -= item.price;
@@ -358,12 +409,14 @@ export class IronSparkEngine {
     const unlocked = this.save.unlockedItems.includes(item.id);
     if (!unlocked) {
       if (this.save.cash < item.price) {
-        sound.miss();
+        sound.errorBuzz();
         return { ok: false, message: 'Need more cash!' };
       }
       this.save.cash -= item.price;
       this.save.unlockedItems.push(item.id);
       sound.cash();
+    } else if (item.gearValue === 'shirtless') {
+      sound.shirtToggle(true);
     } else {
       sound.equip();
     }
@@ -410,11 +463,11 @@ export class IronSparkEngine {
     const overall = getOverallScore(this.save.muscles);
     const tier = getTierForOverall(overall);
     if (tier.tier < def.requiredTier) {
-      sound.miss();
+      sound.errorBuzz();
       return { ok: false, message: `Reach Tier ${def.requiredTier} first!` };
     }
     if (this.save.cash < def.entryFee) {
-      sound.miss();
+      sound.errorBuzz();
       return { ok: false, message: `Need $${def.entryFee} entry fee!` };
     }
     this.save.cash -= def.entryFee;
@@ -466,7 +519,8 @@ export class IronSparkEngine {
     const ex = EXERCISES[this.exercise];
     if (this.save.energy < ex.energyCost) {
       this.lowEnergyHint = true;
-      sound.miss();
+      const tier = getTierForOverall(getOverallScore(this.save.muscles)).tier;
+      sound.exhaustedGasp(tier);
       this.poseOverride = 'exhausted';
       this.poseOverrideTimer = 1.0;
       this.moodOverride = 'dizzy';
@@ -506,7 +560,8 @@ export class IronSparkEngine {
     const ex = EXERCISES.treadmill;
     if (this.save.energy < 2) {
       this.lowEnergyHint = true;
-      sound.miss();
+      const tier = getTierForOverall(getOverallScore(this.save.muscles)).tier;
+      sound.exhaustedGasp(tier);
       this.say(pick(QUOTES.tired), 'pain', 1.8);
       this.emitHud();
       return;
@@ -569,8 +624,8 @@ export class IronSparkEngine {
       this.squashY = 0.86;
       this.moodOverride = 'strain';
       this.moodTimer = 0.65;
-      sound.miss();
-      sound.grunt(tierBefore, false);
+      sound.oofPain(tierBefore);
+      if (tierBefore <= 2 || weightLevel >= 4) sound.boneCreak();
       this.addPopup(cx, cy - 30, 'WOBBLE!', '#F24E3E', 1.15);
       this.spawnBurst(cx, cy + 20, '#7DD3FC', 6, 'sweat');
       if (Math.random() < 0.45) this.say(pick(QUOTES.miss), 'pain', 1.6);
@@ -579,16 +634,23 @@ export class IronSparkEngine {
       return;
     }
 
-    // HIT! (Good or Perfect)
+    // HIT! (Good or Perfect) — full exercise foley + vocal effort matching weight & fatigue!
     this.save.totalReps += 1;
+    const isTiredNow = this.save.energy / this.save.maxEnergy < 0.32;
+    sound.exerciseRep(this.exercise, weightLevel, quality === 'perfect');
+
     if (quality === 'perfect') {
       this.save.perfectReps += 1;
       this.combo += 1;
       if (this.combo > this.save.bestCombo) this.save.bestCombo = this.combo;
       sound.perfect(this.combo);
-      sound.grunt(tierBefore, true);
-      if (weightLevel >= 4 && (this.exercise === 'bench' || this.exercise === 'squat')) {
-        sound.heavyThud();
+      if (weightLevel >= 5 && isTiredNow) {
+        sound.strainGroan(tierBefore, 0.9);
+      } else {
+        sound.grunt(tierBefore, true);
+      }
+      if (tierBefore === 1 && weightLevel >= 4) {
+        sound.boneCreak();
       }
       this.repFlash = 1;
       this.coachCheer = Math.max(this.coachCheer, 1.0);
@@ -596,7 +658,11 @@ export class IronSparkEngine {
     } else {
       this.combo = Math.max(1, this.combo);
       sound.goodRep();
-      sound.grunt(tierBefore, false);
+      if (isTiredNow || weightLevel >= 5) {
+        sound.strainGroan(tierBefore, 0.65);
+      } else {
+        sound.grunt(tierBefore, false);
+      }
       this.screenShake = Math.max(this.screenShake, 3);
     }
 
@@ -607,6 +673,11 @@ export class IronSparkEngine {
 
     if (ex.primaryMuscle !== 'stamina') {
       this.save.muscles[ex.primaryMuscle] = Math.min(115, this.save.muscles[ex.primaryMuscle] + gain);
+      this.muscleGlowGroup = ex.primaryMuscle;
+      this.muscleGlowIntensity = quality === 'perfect' ? 1.0 : 0.65;
+    } else {
+      this.muscleGlowGroup = 'legs';
+      this.muscleGlowIntensity = quality === 'perfect' ? 0.85 : 0.5;
     }
     if (ex.secondaryMuscle) {
       this.save.muscles[ex.secondaryMuscle] = Math.min(115, this.save.muscles[ex.secondaryMuscle] + gain * 0.42);
@@ -651,9 +722,22 @@ export class IronSparkEngine {
       }
     }
 
-    // Check Tier Up milestone!
+    // Check Tier Up milestone AND gradual 7-stage Physique Detail milestones!
     const newOverall = getOverallScore(this.save.muscles);
     const tierAfter = getTierForOverall(newOverall);
+    const stageAfter = getPhysiqueStageInfo(newOverall).current;
+
+    if (stageAfter.index > this.lastPhysiqueStageIdx) {
+      this.lastPhysiqueStageIdx = stageAfter.index;
+      this.captureStageSnapshot(stageAfter.index, stageAfter.name, stageAfter.color);
+      this.spawnBurst(cx, cy, '#FFE066', 18, 'spark');
+      if (tierAfter.tier <= tierBefore) {
+        this.addPopup(cx, cy - 66, `BODY EVOLVED: ${stageAfter.name.toUpperCase()}!`, stageAfter.color, 1.28, true);
+        this.say(stageAfter.quote, 'tier', 2.6);
+        sound.bodyEvolve();
+      }
+    }
+
     if (tierAfter.tier > tierBefore) {
       this.save.highestTier = Math.max(this.save.highestTier, tierAfter.tier);
       this.tierUpBanner = { tier: tierAfter, timer: 3.4 };
@@ -664,7 +748,6 @@ export class IronSparkEngine {
       this.screenShake = 14;
       sound.tierUp();
       this.spawnConfetti(52);
-      this.captureSnapshot(tierAfter);
       this.say(tierAfter.quote, 'tier', 3.0);
     }
 
@@ -710,22 +793,23 @@ export class IronSparkEngine {
     const overall = getOverallScore(this.save.muscles);
     const muscleFactor = 4.5 + (overall / 100) * 5.5;
 
+    const curTier = getTierForOverall(overall).tier;
     let timingScore = 0.5;
     if (dist <= halfW * 0.45) {
       timingScore = 1.05;
       sound.perfect(6);
+      sound.poseStrike(curTier, true);
       this.addPopup(this.w / 2, this.getFloorY() - 230, 'ICONIC POSE!!', '#FFE066', 1.4, true);
     } else if (dist <= halfW) {
       timingScore = 0.9;
       sound.goodRep();
+      sound.poseStrike(curTier, true);
       this.addPopup(this.w / 2, this.getFloorY() - 230, 'GREAT POSE!', '#16B5A3', 1.2);
     } else {
       timingScore = 0.62;
-      sound.miss();
+      sound.poseStrike(curTier, false);
       this.addPopup(this.w / 2, this.getFloorY() - 230, 'SHAKY FLEX!', '#F24E3E', 1.15);
     }
-
-    sound.shutter();
     s.flashAlpha = 0.85;
     this.squashX = 0.88;
     this.squashY = 1.15;
@@ -762,34 +846,35 @@ export class IronSparkEngine {
     this.emitHud();
   }
 
-  private captureSnapshot(tier: TierDef): void {
+  private captureStageSnapshot(stageIndex: number, stageName: string, stageColor: string): void {
     try {
       const off = document.createElement('canvas');
       off.width = 160;
       off.height = 190;
       const octx = off.getContext('2d');
       if (!octx) return;
-      // Warm comic card background
       octx.fillStyle = '#F4EBD3';
       octx.fillRect(0, 0, 160, 190);
-      octx.fillStyle = tier.color;
+      octx.fillStyle = stageColor;
       octx.globalAlpha = 0.22;
       octx.beginPath();
       octx.arc(80, 96, 62, 0, Math.PI * 2);
       octx.fill();
       octx.globalAlpha = 1;
 
+      const overall = getOverallScore(this.save.muscles);
+      const tier = getTierForOverall(overall).tier;
       const snapState: CharacterRenderState = {
         time: 0.4,
         muscles: { ...this.save.muscles },
-        overall: getOverallScore(this.save.muscles),
-        tier: tier.tier,
-        pose: tier.tier >= 2 ? 'flex' : 'idle',
+        overall,
+        tier,
+        pose: stageIndex >= 4 ? 'flex' : 'idle',
         posePhase: 1,
         stagePoseIndex: 0,
-        mood: tier.tier >= 3 ? 'confident' : 'nervous',
-        pump: tier.tier >= 4 ? 60 : 0,
-        megaPump: tier.tier === 6,
+        mood: stageIndex >= 4 ? 'confident' : 'nervous',
+        pump: stageIndex >= 5 ? 55 : 0,
+        megaPump: stageIndex >= 7,
         sweat: 0,
         weightRatio: 0,
         shakeAmount: 0,
@@ -797,18 +882,18 @@ export class IronSparkEngine {
         squashY: 1,
         blinkAmount: 0,
         flush: 0,
-        equipped: { ...this.save.equipped, accessories: [...this.save.equipped.accessories] },
+        equipped: { ...this.save.equipped, top: 'shirtless', accessories: [...this.save.equipped.accessories] },
         hasBeltTrophy: this.save.trophies.some((t) => t.rank === 'Champion'),
       };
-      drawCharacter(octx, 80, 174, 0.62, snapState);
+      drawCharacter(octx, 80, 178, 0.5, snapState);
       const dataUrl = off.toDataURL('image/png');
 
-      const existing = this.save.snapshots.findIndex((s) => s.tier === tier.tier);
+      const existing = this.save.snapshots.findIndex((s) => s.tier === stageIndex);
       const rec = {
-        tier: tier.tier,
-        tierName: tier.name,
+        tier: stageIndex,
+        tierName: stageName,
         day: this.save.day,
-        overall: getOverallScore(this.save.muscles),
+        overall,
         dataUrl,
       };
       if (existing >= 0) this.save.snapshots[existing] = rec;
@@ -923,6 +1008,7 @@ export class IronSparkEngine {
     else if (e.key === '4') this.selectExercise('abs');
     else if (e.key === '5') this.selectExercise('treadmill');
     else if (e.code === 'KeyF') this.triggerFlex();
+    else if (e.code === 'KeyT') this.toggleShirt();
     else if (e.code === 'KeyW') this.sipWater();
     else if (e.code === 'KeyR') this.restNextDay();
     else if (e.code === 'KeyM') this.toggleMute();
@@ -954,6 +1040,7 @@ export class IronSparkEngine {
   private buildHudState(): HUDState {
     const overall = getOverallScore(this.save.muscles);
     const tier = getTierForOverall(overall);
+    const stageInfo = getPhysiqueStageInfo(overall);
     return {
       screen: this.screen,
       day: this.save.day,
@@ -968,6 +1055,15 @@ export class IronSparkEngine {
       overall,
       tier,
       nextTier: getNextTier(tier.tier),
+      physiqueStage: {
+        index: stageInfo.current.index,
+        total: PHYSIQUE_STAGES.length,
+        name: stageInfo.current.name,
+        nextName: stageInfo.next ? stageInfo.next.name : null,
+        nextAt: stageInfo.next ? stageInfo.next.minOverall : null,
+        progressPct: stageInfo.progressPct,
+        color: stageInfo.current.color,
+      },
       exercise: this.exercise,
       weightLevel: this.save.weights[this.exercise],
       weights: { ...this.save.weights },
@@ -1033,6 +1129,7 @@ export class IronSparkEngine {
     this.squashY += (1 - this.squashY) * Math.min(1, dt * 12);
     this.screenShake = Math.max(0, this.screenShake - dt * 36);
     this.repFlash = Math.max(0, this.repFlash - dt * 3.8);
+    this.muscleGlowIntensity = Math.max(0, this.muscleGlowIntensity - dt * 1.45);
     this.coachCheer = Math.max(0, this.coachCheer - dt * 0.9);
     this.restingTimer = Math.max(0, this.restingTimer - dt);
 
@@ -1062,6 +1159,11 @@ export class IronSparkEngine {
       // Gentle energy recovery when pre-workout is active
       if (this.save.buffs.preWorkoutTimer > 0) {
         this.save.energy = clamp(this.save.energy + dt * 4.2, 0, this.save.maxEnergy);
+      }
+
+      // Throttled tired panting sound when energy is critically low!
+      if (this.save.energy / this.save.maxEnergy < 0.24) {
+        sound.pantIfTired(getTierForOverall(getOverallScore(this.save.muscles)).tier);
       }
 
       // Mega Pump countdown
@@ -1143,7 +1245,7 @@ export class IronSparkEngine {
             this.spawnConfetti(60);
             this.say(`WE WON ${s.def.name.toUpperCase()}!!`, 'tier', 3.0);
           } else {
-            sound.miss();
+            sound.stageFail();
             this.say('So close! More iron and we crush next show!', 'pain', 2.6);
           }
           this.persist();
@@ -1267,20 +1369,25 @@ export class IronSparkEngine {
       equipped: this.save.equipped,
       hasBeltTrophy: this.save.trophies.some((t) => t.rank === 'Champion'),
       repFlash: this.repFlash,
+      muscleGlow:
+        this.muscleGlowGroup && this.muscleGlowIntensity > 0.02
+          ? { group: this.muscleGlowGroup, intensity: this.muscleGlowIntensity }
+          : undefined,
     };
 
     drawCharacter(ctx, this.w / 2, floorY + 18, charScale, charState);
 
-    // Draw interactive timing meter right in the active gym viewport!
+    // Draw interactive timing meter & live Body Growth gauge right in the active gym viewport!
     if (this.screen === 'PLAYING') {
       this.drawExerciseMeter(ctx, floorY, charScale);
+      this.drawPhysiqueProgressBadge(ctx, overall);
     } else if (this.screen === 'STAGE_SHOW' && this.stageShow?.phase === 'POSE_CUE') {
       this.drawStageCueMeter(ctx, floorY, this.stageShow);
     }
 
-    // Speech bubble above Ned
+    // Speech bubble above hero
     if (this.speech) {
-      this.drawSpeechBubble(ctx, this.w / 2, floorY - 295 * charScale, this.speech);
+      this.drawSpeechBubble(ctx, this.w / 2, floorY - 342 * charScale, this.speech);
     }
 
     // Particles
@@ -1341,7 +1448,7 @@ export class IronSparkEngine {
       const bw = Math.min(340, this.w * 0.42);
       const bh = 26;
       const bx = cx - bw / 2;
-      const by = Math.max(82, floorY - 320 * charScale);
+      const by = Math.max(82, floorY - 340 * charScale);
       ctx.save();
       ctx.fillStyle = '#FFFDF5';
       ctx.strokeStyle = INK;
@@ -1426,6 +1533,74 @@ export class IronSparkEngine {
     ctx.textAlign = 'center';
     ctx.strokeText('SPACE', bx + barW / 2, by - 12);
     ctx.fillText('SPACE', bx + barW / 2, by - 12);
+    ctx.restore();
+  }
+
+  private drawPhysiqueProgressBadge(ctx: CanvasRenderingContext2D, overall: number): void {
+    const info = getPhysiqueStageInfo(overall);
+    const padX = 12;
+    const w = Math.min(242, this.w * 0.42);
+    const h = 50;
+    const x = 14;
+    const y = this.w < 1024 ? 42 : 14;
+
+    ctx.save();
+    // Comic hard shadow
+    ctx.fillStyle = INK;
+    ctx.beginPath();
+    ctx.roundRect(x + 3, y + 3, w, h, 12);
+    ctx.fill();
+
+    // Card surface
+    ctx.fillStyle = 'rgba(255, 253, 245, 0.94)';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    // Top row: stage title & body percentage
+    ctx.fillStyle = INK;
+    ctx.font = '800 12px "Barlow Condensed", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(`STAGE ${info.current.index}/${PHYSIQUE_STAGES.length} · ${info.current.name.toUpperCase()}`, x + padX, y + 18);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = info.current.color;
+    ctx.fillText(`${overall.toFixed(1)}%`, x + w - padX, y + 18);
+
+    // Smooth progress bar toward next muscle detail stage
+    const barX = x + padX;
+    const barY = y + 25;
+    const barW = w - padX * 2;
+    const barH = 11;
+
+    ctx.fillStyle = '#E8DFC5';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(barX, barY, barW, barH, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    const fillW = Math.max(6, ((barW - 4) * info.progressPct) / 100);
+    ctx.fillStyle = info.next ? info.next.color : '#E5A100';
+    ctx.beginPath();
+    ctx.roundRect(barX + 2, barY + 2, fillW, barH - 4, 4);
+    ctx.fill();
+
+    // Subtle next-stage label
+    ctx.textAlign = 'left';
+    ctx.fillStyle = 'rgba(27, 31, 42, 0.72)';
+    ctx.font = '700 9.5px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(
+      info.next
+        ? `Next: ${info.next.name} (${info.next.minOverall}%)`
+        : 'Peak Golden Titan reached!',
+      barX,
+      y + 46
+    );
     ctx.restore();
   }
 

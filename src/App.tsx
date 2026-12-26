@@ -14,6 +14,7 @@ import {
   Minus,
   Moon,
   Plus,
+  Shirt,
   ShoppingBag,
   Sparkles,
   Trophy,
@@ -28,7 +29,7 @@ import { StageShowModal } from './components/StageShowModal';
 import { EXERCISE_ORDER, EXERCISES } from './game/data';
 import { IronSparkEngine } from './game/engine';
 import { HUDState } from './game/types';
-import { checkForGitHubUpdate, UpdateCheckResult } from './game/updater';
+import { startBackgroundUpdateWatcher, UpdateCheckResult } from './game/updater';
 import { GITHUB_EXE_DOWNLOAD_URL } from './game/version';
 
 type ActiveModal = 'none' | 'shop' | 'progress' | 'show' | 'menu';
@@ -59,17 +60,13 @@ export default function App() {
     engineRef.current?.setPaused(modal !== 'none');
   }, [modal]);
 
-  // Quietly check GitHub for a newer release once on boot
+  // Silently check GitHub for updates in the background (launch, periodic, and on window focus)
   useEffect(() => {
-    let active = true;
-    void checkForGitHubUpdate().then((res) => {
-      if (active && res.status === 'update-available') {
+    return startBackgroundUpdateWatcher((res) => {
+      if (res.status === 'update-available') {
         setUpdateInfo(res);
       }
     });
-    return () => {
-      active = false;
-    };
   }, []);
 
   const handleDownloadStandalone = useCallback(async () => {
@@ -262,13 +259,13 @@ export default function App() {
           </div>
         )}
 
-        {/* Active Buffs Indicator */}
+        {/* Active Buffs Indicator (positioned cleanly below on-canvas body growth gauge) */}
         {hud &&
           hud.screen === 'PLAYING' &&
           (hud.buffs.proteinTimer > 0 ||
             hud.buffs.preWorkoutTimer > 0 ||
             hud.buffs.creatineTimer > 0) && (
-            <div className="pointer-events-none absolute top-3 left-3 flex flex-col gap-1.5">
+            <div className="pointer-events-none absolute top-[102px] left-3 flex flex-col gap-1.5 lg:top-[74px]">
               {hud.buffs.proteinTimer > 0 && (
                 <div className="flash-panel-sm rounded-lg px-2.5 py-1 font-mono text-xs font-bold tabular-nums text-[#0e8a7c]">
                   Protein +30% · {Math.ceil(hud.buffs.proteinTimer)}s
@@ -463,6 +460,19 @@ export default function App() {
 
           {/* Quick Actions */}
           <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => engineRef.current?.toggleShirt()}
+              className={`flash-btn flex items-center gap-1 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-extrabold ${
+                hud.equipped.top === 'shirtless'
+                  ? 'bg-[#f24e3e] text-white'
+                  : 'bg-[#fde68a] text-[#1b1f2a]'
+              }`}
+              title="Take Shirt Off / On (T)"
+            >
+              <Shirt className="h-4 w-4" />
+              {hud.equipped.top === 'shirtless' ? 'Shirt On' : 'Shirt Off'}
+            </button>
             <button
               type="button"
               onClick={() => engineRef.current?.triggerFlex()}

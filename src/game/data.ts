@@ -3,6 +3,7 @@ import {
   ExerciseDef,
   ExerciseId,
   MuscleStats,
+  PhysiqueStageDef,
   PlayerSave,
   ShopItem,
   StageShowDef,
@@ -53,6 +54,65 @@ export const TIERS: TierDef[] = [
     minOverall: 94,
     color: '#E5A100',
     quote: 'I AM THE GYM NOW.',
+  },
+];
+
+export const PHYSIQUE_STAGES: PhysiqueStageDef[] = [
+  {
+    index: 1,
+    spriteKey: 'tier1_shirtless',
+    name: 'Twiggy Rookie',
+    minOverall: 0,
+    color: '#7C8594',
+    quote: 'Day 1! Let’s carve some real muscle.',
+  },
+  {
+    index: 2,
+    spriteKey: 'stage_slim_fit',
+    name: 'First Gains',
+    minOverall: 16,
+    color: '#2E86DE',
+    quote: 'I see shoulders & a core line coming in!',
+  },
+  {
+    index: 3,
+    spriteKey: 'tier2_shirtless',
+    name: 'Toned Starter',
+    minOverall: 32,
+    color: '#16B5A3',
+    quote: 'Hello starter 4-pack! Progress feels awesome!',
+  },
+  {
+    index: 4,
+    spriteKey: 'stage_athletic',
+    name: 'Fitness Athlete',
+    minOverall: 48,
+    color: '#0EA5E9',
+    quote: 'Crisp V-taper and solid 6-pack unlocked!',
+  },
+  {
+    index: 5,
+    spriteKey: 'tier3',
+    name: 'Muscular Beast',
+    minOverall: 66,
+    color: '#F26419',
+    quote: 'Pecs and delts are popping off the screen!',
+  },
+  {
+    index: 6,
+    spriteKey: 'stage_pro_shredded',
+    name: 'Shredded Pro',
+    minOverall: 82,
+    color: '#F24E3E',
+    quote: 'Deep striations, veins, and razor 8-pack!',
+  },
+  {
+    index: 7,
+    spriteKey: 'tier4',
+    name: 'Golden Titan',
+    minOverall: 95,
+    color: '#E5A100',
+    quote: 'PEAK HUMAN FORM! THE GOLDEN TITAN!',
   },
 ];
 
@@ -428,6 +488,35 @@ export function getNextTier(tierNum: number): TierDef | null {
   return TIERS.find((t) => t.tier === tierNum + 1) ?? null;
 }
 
+export function getPhysiqueStageInfo(overall: number): {
+  current: PhysiqueStageDef;
+  next: PhysiqueStageDef | null;
+  progressPct: number;
+  blendToNext: number;
+} {
+  let idx = 0;
+  for (let i = 0; i < PHYSIQUE_STAGES.length; i++) {
+    if (overall >= PHYSIQUE_STAGES[i].minOverall) idx = i;
+  }
+  const current = PHYSIQUE_STAGES[idx];
+  const next = idx + 1 < PHYSIQUE_STAGES.length ? PHYSIQUE_STAGES[idx + 1] : null;
+  if (!next) {
+    return { current, next: null, progressPct: 100, blendToNext: 0 };
+  }
+  const span = Math.max(1, next.minOverall - current.minOverall);
+  const raw = Math.max(0, Math.min(1, (overall - current.minOverall) / span));
+  // Smooth alpha morph begins at 52% through the current stage for gradual organic transformation
+  const morphStart = 0.52;
+  const rawBlend = raw <= morphStart ? 0 : (raw - morphStart) / (1 - morphStart);
+  const blendToNext = rawBlend * rawBlend * (3 - 2 * rawBlend); // smoothstep ease
+  return {
+    current,
+    next,
+    progressPct: Math.round(raw * 100),
+    blendToNext,
+  };
+}
+
 export function generateDailyQuests(day: number): DailyQuest[] {
   const scale = 1 + Math.min(4, Math.floor((day - 1) / 2)) * 0.25;
   const pickStations: ExerciseId[] = ['curls', 'bench', 'squat', 'abs'];
@@ -494,7 +583,7 @@ export function createInitialSave(): PlayerSave {
     unlockedItems: ['gear_headband'],
     equipped: {
       hair: 'nerd',
-      top: 'oversized_tee',
+      top: 'shirtless',
       accessories: ['headband'],
     },
     gymUpgrades: [],

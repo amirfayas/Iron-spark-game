@@ -88,6 +88,7 @@ export function MenuModal({
             <span><strong>A / D:</strong> Sprint Stride</span>
             <span><strong>1–5:</strong> Switch Station</span>
             <span><strong>F:</strong> Flex Pose</span>
+            <span><strong>T:</strong> Shirt Off / On</span>
             <span><strong>W:</strong> Sip Water</span>
             <span><strong>R:</strong> Rest Next Day</span>
           </div>

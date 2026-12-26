@@ -99,6 +99,15 @@ export interface TierDef {
   quote: string;
 }
 
+export interface PhysiqueStageDef {
+  index: number;
+  spriteKey: string;
+  name: string;
+  minOverall: number;
+  color: string;
+  quote: string;
+}
+
 export interface ExerciseDef {
   id: ExerciseId;
   name: string;
@@ -180,6 +189,7 @@ export interface CharacterRenderState {
   hasBeltTrophy: boolean;
   facing?: number; // 1 or -1
   repFlash?: number; // 0..1 flash on hit
+  muscleGlow?: { group: keyof MuscleStats; intensity: number };
 }
 
 export interface FloatingText {
@@ -248,6 +258,15 @@ export interface HUDState {
   overall: number;
   tier: TierDef;
   nextTier: TierDef | null;
+  physiqueStage: {
+    index: number;
+    total: number;
+    name: string;
+    nextName: string | null;
+    nextAt: number | null;
+    progressPct: number;
+    color: string;
+  };
   exercise: ExerciseId;
   weightLevel: number;
   weights: ExerciseWeights;
