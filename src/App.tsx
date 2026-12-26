@@ -29,6 +29,7 @@ import { EXERCISE_ORDER, EXERCISES } from './game/data';
 import { IronSparkEngine } from './game/engine';
 import { HUDState } from './game/types';
 import { checkForGitHubUpdate, UpdateCheckResult } from './game/updater';
+import { GITHUB_EXE_DOWNLOAD_URL } from './game/version';
 
 type ActiveModal = 'none' | 'shop' | 'progress' | 'show' | 'menu';
 
@@ -209,15 +210,16 @@ export default function App() {
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={handleDownloadStandalone}
+          <a
+            href={GITHUB_EXE_DOWNLOAD_URL}
+            target="_blank"
+            rel="noopener noreferrer"
             className="flash-btn hidden items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#16b5a3] px-3 py-1.5 text-xs font-extrabold text-white sm:flex"
-            title="Download single standalone offline HTML file for PC"
+            title="Download single-file portable Windows IronSpark.exe from GitHub Releases"
           >
             <Download className="h-4 w-4" />
-            PC File
-          </button>
+            EXE
+          </a>
 
           <button
             type="button"
@@ -351,7 +353,7 @@ export default function App() {
                 )}
               </div>
               <p className="rounded-lg border-2 border-[#1b1f2a]/70 bg-[#fffdf5]/92 px-3 py-1 text-xs font-bold text-[#1b1f2a]/85">
-                Space / Click to Lift · 1–5 Switch Exercise · F to Flex · Download PC File for Offline Play
+                Space / Click to Lift · 1–5 Switch Exercise · F to Flex · Windows EXE via GitHub
               </p>
             </div>
           </div>

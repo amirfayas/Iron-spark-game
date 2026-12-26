@@ -1,7 +1,7 @@
 import { EXERCISE_ORDER, EXERCISES, SHOP_ITEMS, STAGE_SHOWS } from './data';
 import { IronSparkEngine } from './engine';
 import { HUDState } from './types';
-import { checkForGitHubUpdate, downloadFileFromUrl, UpdateCheckResult } from './updater';
+import { checkForGitHubUpdate, downloadFileFromUrl, isRunningInDesktopExe, UpdateCheckResult } from './updater';
 import { APP_VERSION, GITHUB_RELEASES_URL } from './version';
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -38,6 +38,15 @@ function mountStandalone(): void {
   let lastRenderedKey = '';
   let updateResult: UpdateCheckResult | null = null;
   let checkingUpdate = false;
+  let installingExe = false;
+  let updateProgress = 0;
+
+  if (window.ironSparkDesktop?.onUpdateProgress) {
+    window.ironSparkDesktop.onUpdateProgress((pct) => {
+      updateProgress = pct;
+      if (lastHud && modal === 'update') renderUI(lastHud, true);
+    });
+  }
 
   const engine = new IronSparkEngine(canvas, (hud) => {
     lastHud = hud;
@@ -312,9 +321,29 @@ function mountStandalone(): void {
         row.appendChild(checkBtn);
 
         if (updateResult?.status === 'update-available') {
-          const dl = el('button', 'is-btn is-teal', `Download v${updateResult.latestVersion}`);
+          const isExe = isRunningInDesktopExe();
+          const dlLabel = installingExe
+            ? `Updating ${updateProgress}%...`
+            : isExe
+            ? `Update EXE & Restart (v${updateResult.latestVersion})`
+            : `Download v${updateResult.latestVersion}`;
+          const dl = el('button', 'is-btn is-teal', dlLabel);
+          dl.disabled = installingExe;
           dl.onclick = () => {
-            if (updateResult?.status === 'update-available') {
+            if (updateResult?.status !== 'update-available') return;
+            if (isExe && window.ironSparkDesktop) {
+              installingExe = true;
+              updateProgress = 0;
+              renderUI(hud, true);
+              void window.ironSparkDesktop
+                .installExeUpdate(updateResult.exeDownloadUrl)
+                .then((res) => {
+                  if (!res.ok || res.mode !== 'restarting') {
+                    installingExe = false;
+                    if (lastHud) renderUI(lastHud, true);
+                  }
+                });
+            } else {
               void downloadFileFromUrl(updateResult.rawUrl, `IronSpark-v${updateResult.latestVersion}.html`);
             }
           };
@@ -326,6 +355,12 @@ function mountStandalone(): void {
         relLink.target = '_blank';
         relLink.rel = 'noopener noreferrer';
         relLink.style.textDecoration = 'none';
+        if (window.ironSparkDesktop) {
+          relLink.onclick = (e) => {
+            e.preventDefault();
+            void window.ironSparkDesktop?.openExternal(GITHUB_RELEASES_URL);
+          };
+        }
         row.appendChild(relLink);
 
         body.appendChild(row);

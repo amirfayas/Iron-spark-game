@@ -1,0 +1,44 @@
+{
+  "name": "iron-spark-desktop",
+  "version": "1.0.0",
+  "description": "Iron Spark — Flash-style animated bodybuilding game for Windows",
+  "main": "main.cjs",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win portable --x64"
+  },
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.ironspark.game",
+    "productName": "Iron Spark",
+    "copyright": "Iron Spark",
+    "directories": {
+      "output": "dist-win"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "app/**/*",
+      "icon.ico",
+      "icon.png"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "icon.ico",
+      "artifactName": "IronSpark.exe",
+      "verifyUpdateCodeSignature": false
+    },
+    "portable": {
+      "artifactName": "IronSpark.exe"
+    }
+  }
+}

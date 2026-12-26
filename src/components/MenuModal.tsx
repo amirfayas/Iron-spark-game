@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { HUDState } from '../game/types';
 import { checkForGitHubUpdate, downloadFileFromUrl, UpdateCheckResult } from '../game/updater';
-import { APP_VERSION, GITHUB_RELEASES_URL } from '../game/version';
+import { APP_VERSION, GITHUB_EXE_DOWNLOAD_URL, GITHUB_RELEASES_URL } from '../game/version';
 
 interface MenuModalProps {
   hud: HUDState;
@@ -160,13 +160,23 @@ export function MenuModal({
             {hud.muted ? 'Sound: Off' : 'Sound: On'}
           </button>
 
+          <a
+            href={GITHUB_EXE_DOWNLOAD_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flash-btn flex items-center justify-center gap-2 rounded-xl bg-[#f24e3e] px-4 py-2.5 text-sm font-bold text-white"
+          >
+            <Download className="h-4 w-4" />
+            Download Windows (.exe)
+          </a>
+
           <button
             type="button"
             onClick={onDownloadStandalone}
-            className="flash-btn flex items-center justify-center gap-2 rounded-xl bg-[#16b5a3] px-4 py-2.5 text-sm font-bold text-white"
+            className="flash-btn flex items-center justify-center gap-2 rounded-xl bg-[#16b5a3] px-4 py-2 text-xs font-bold text-white"
           >
-            <Download className="h-4 w-4" />
-            Download PC Standalone (.html)
+            <Download className="h-3.5 w-3.5" />
+            Download Offline HTML File
           </button>
 
           <a

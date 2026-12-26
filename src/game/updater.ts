@@ -1,14 +1,37 @@
 import {
   APP_VERSION,
+  GITHUB_EXE_DOWNLOAD_URL,
   GITHUB_RAW_STANDALONE_URL,
   GITHUB_RAW_VERSION_URL,
   GITHUB_RELEASES_URL,
 } from './version';
 
+export interface DesktopBridge {
+  isDesktopExe: boolean;
+  getInfo: () => Promise<{
+    isDesktopExe: boolean;
+    isPortable: boolean;
+    platform: string;
+    version: string;
+  }>;
+  openExternal: (url: string) => Promise<boolean>;
+  installExeUpdate: (
+    downloadUrl: string
+  ) => Promise<{ ok: boolean; mode: string; message?: string }>;
+  onUpdateProgress: (cb: (percent: number) => void) => () => void;
+}
+
+declare global {
+  interface Window {
+    ironSparkDesktop?: DesktopBridge;
+  }
+}
+
 export interface RemoteVersionManifest {
   version: string;
   date?: string;
   notes?: string;
+  exeDownloadUrl?: string;
   downloadUrl?: string;
   rawUrl?: string;
 }
@@ -25,6 +48,7 @@ export type UpdateCheckResult =
       latestVersion: string;
       date?: string;
       notes?: string;
+      exeDownloadUrl: string;
       downloadUrl: string;
       rawUrl: string;
       releasesPage: string;
@@ -45,6 +69,10 @@ export function compareVersions(a: string, b: string): number {
     if (va !== vb) return va > vb ? 1 : -1;
   }
   return 0;
+}
+
+export function isRunningInDesktopExe(): boolean {
+  return Boolean(typeof window !== 'undefined' && window.ironSparkDesktop?.isDesktopExe);
 }
 
 export async function checkForGitHubUpdate(): Promise<UpdateCheckResult> {
@@ -69,13 +97,15 @@ export async function checkForGitHubUpdate(): Promise<UpdateCheckResult> {
     }
 
     if (compareVersions(manifest.version, APP_VERSION) > 0) {
+      const exeUrl = manifest.exeDownloadUrl || manifest.downloadUrl || GITHUB_EXE_DOWNLOAD_URL;
       return {
         status: 'update-available',
         currentVersion: APP_VERSION,
         latestVersion: manifest.version,
         date: manifest.date,
         notes: manifest.notes,
-        downloadUrl: manifest.downloadUrl || GITHUB_RELEASES_URL,
+        exeDownloadUrl: exeUrl,
+        downloadUrl: exeUrl,
         rawUrl: manifest.rawUrl || GITHUB_RAW_STANDALONE_URL,
         releasesPage: GITHUB_RELEASES_URL,
       };

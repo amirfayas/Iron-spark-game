@@ -1,4 +1,4 @@
-name: Build & Release Standalone PC File
+name: Build & Release Windows EXE
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
     paths:
       - 'src/**'
       - 'scripts/**'
-      - 'public/IronSpark-Standalone.html'
+      - 'desktop/**'
       - 'version.json'
       - 'package.json'
   workflow_dispatch:
@@ -16,8 +16,8 @@ permissions:
   contents: write
 
 jobs:
-  release-standalone:
-    runs-on: ubuntu-latest
+  build-windows-exe:
+    runs-on: windows-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -27,34 +27,54 @@ jobs:
         with:
           node-version: 20
 
-      - name: Install dependencies
+      - name: Install game dependencies
         run: npm ci
 
       - name: Read version from version.json
         id: meta
+        shell: pwsh
         run: |
-          VERSION=$(node -p "require('./version.json').version")
-          NOTES=$(node -p "require('./version.json').notes || 'Updated Iron Spark standalone PC build.'")
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
-          {
-            echo "notes<<EOF"
-            echo "$NOTES"
-            echo ""
-            echo "Download \`IronSpark-Standalone.html\` below and double-click to play offline on any PC. Your saved progress carries over automatically in your browser."
-            echo "EOF"
-          } >> "$GITHUB_OUTPUT"
+          $manifest = Get-Content -Raw version.json | ConvertFrom-Json
+          $version = $manifest.version
+          $notes = if ($manifest.notes) { $manifest.notes } else { "Updated Iron Spark Windows EXE build." }
+          echo "version=$version" >> $env:GITHUB_OUTPUT
+          echo "tag=v$version" >> $env:GITHUB_OUTPUT
+          echo "notes<<EOF" >> $env:GITHUB_OUTPUT
+          echo "$notes" >> $env:GITHUB_OUTPUT
+          echo "" >> $env:GITHUB_OUTPUT
+          echo "### Download" >> $env:GITHUB_OUTPUT
+          echo "- **IronSpark.exe** — Portable single-file Windows app (no installer required). Double-click to play! Built-in GitHub auto-updater included." >> $env:GITHUB_OUTPUT
+          echo "- Press **F11** anytime for fullscreen. Your saved progress is kept safely in Windows AppData across updates." >> $env:GITHUB_OUTPUT
+          echo "EOF" >> $env:GITHUB_OUTPUT
 
-      - name: Build single-file standalone PC HTML
-        run: npm run build:standalone
+      - name: Build bundled game & desktop icon
+        shell: pwsh
+        run: |
+          npm run build:standalone
+          node scripts/make-icon.mjs
+          New-Item -ItemType Directory -Force -Path desktop/app | Out-Null
+          Copy-Item -Force public/IronSpark-Standalone.html desktop/app/index.html
+          $pkgPath = "desktop/package.json"
+          $pkg = Get-Content -Raw $pkgPath | ConvertFrom-Json
+          $pkg.version = "${{ steps.meta.outputs.version }}"
+          $pkg | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 $pkgPath
 
-      - name: Publish GitHub Release with downloadable standalone file
+      - name: Install desktop packager (Electron)
+        run: npm --prefix desktop install
+
+      - name: Build portable single-file IronSpark.exe
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npm --prefix desktop run dist
+
+      - name: Publish GitHub Release with IronSpark.exe
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: Iron Spark ${{ steps.meta.outputs.tag }}
+          name: Iron Spark ${{ steps.meta.outputs.tag }} (Windows EXE)
           body: ${{ steps.meta.outputs.notes }}
           make_latest: "true"
           files: |
+            desktop/dist-win/IronSpark.exe
             public/IronSpark-Standalone.html
             version.json
