@@ -156,6 +156,15 @@ const html = `<!doctype html>
     .is-update-notes { margin: 0; padding-top: 5px; border-top: 1px solid rgba(27,31,42,0.16); font-size: 11px; opacity: 0.78; font-weight: 700; }
     .is-prog { height: 8px; border-radius: 999px; border: 1.5px solid #1b1f2a; background: #fffdf5; overflow: hidden; }
     .is-prog-fill { height: 100%; background: #16b5a3; transition: width 0.15s linear; }
+    .is-overlay-host { position: absolute; inset: 0; pointer-events: none; z-index: 16; }
+    .is-overlay-host .is-backdrop, .is-overlay-host .is-banner { pointer-events: auto; }
+    .is-st-tl { position: absolute; top: 12px; left: 12px; z-index: 18; display: flex; align-items: center; gap: 8px; pointer-events: auto; }
+    .is-st-tr { position: absolute; top: 12px; right: 12px; z-index: 18; display: flex; align-items: center; gap: 6px; pointer-events: auto; }
+    .is-st-tag { display: flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 11px; border: 2.5px solid #1b1f2a; background: rgba(27,31,42,0.9); color: #fff; font-weight: 900; font-size: 13px; letter-spacing: 0.4px; box-shadow: 2px 2px 0 #1b1f2a; }
+    .is-st-dot { width: 9px; height: 9px; border-radius: 999px; display: inline-block; }
+    .is-st-stats { display: flex; align-items: center; gap: 10px; padding: 6px 12px; border-radius: 11px; border: 2.5px solid #1b1f2a; background: rgba(255,253,245,0.93); font-size: 11px; font-weight: 900; box-shadow: 2px 2px 0 #1b1f2a; font-variant-numeric: tabular-nums; }
+    .is-st-bar-wrap { position: absolute; left: 0; right: 0; bottom: 12px; z-index: 18; display: flex; justify-content: center; padding: 0 8px; pointer-events: none; }
+    .is-st-bar { pointer-events: auto; display: flex; align-items: center; justify-content: flex-start; gap: 4px; flex-wrap: nowrap; overflow-x: auto; max-width: 100%; padding: 5px 8px; border-radius: 14px; border: 2.5px solid #1b1f2a; background: rgba(255,253,245,0.94); box-shadow: 3px 3px 0 #1b1f2a; }
   </style>
 </head>
 <body>

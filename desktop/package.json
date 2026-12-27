@@ -38,7 +38,9 @@
       "verifyUpdateCodeSignature": false
     },
     "portable": {
-      "artifactName": "IronSpark.exe"
+      "artifactName": "IronSpark.exe",
+      "requestExecutionLevel": "user",
+      "unpackDirName": false
     }
   }
 }

@@ -5,7 +5,10 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   Award,
+  ChevronLeft,
+  ChevronRight,
   Download,
   Droplets,
   Dumbbell,
@@ -112,9 +115,12 @@ export default function App() {
     setModal('profiles');
   }, []);
 
+  const isStationRoom = Boolean(hud && hud.screen === 'PLAYING' && hud.viewMode === 'station');
+
   return (
     <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-[#f4ead2] text-[#1b1f2a]">
-      {/* TOP BAR */}
+      {/* TOP BAR (hidden inside dedicated full-screen exercise rooms!) */}
+      {!isStationRoom && (
       <header className="z-20 flex h-14 shrink-0 items-center justify-between gap-4 border-b-[3px] border-[#1b1f2a] bg-[#fffdf5] px-4">
         {/* Zone 1: Brand Wordmark */}
         <button
@@ -298,6 +304,7 @@ export default function App() {
           )}
         </div>
       </header>
+      )}
 
       {/* MAIN CANVAS VIEWPORT */}
       <main className="relative min-h-0 flex-1 overflow-hidden">
@@ -306,8 +313,8 @@ export default function App() {
           className="block h-full w-full cursor-pointer touch-none"
         />
 
-        {/* Compact Mobile Stats Strip (shown only < lg while playing) */}
-        {hud && hud.screen === 'PLAYING' && (
+        {/* Compact Mobile Stats Strip (shown only < lg while playing in Hub) */}
+        {hud && hud.screen === 'PLAYING' && !isStationRoom && (
           <div className="pointer-events-none absolute top-2 left-3 right-3 flex items-center justify-between text-xs font-extrabold lg:hidden">
             <span className="flash-panel-sm rounded-lg px-2.5 py-1 font-mono tabular-nums text-[#0e8a7c]">
               D{hud.day} · ${hud.cash}
@@ -318,13 +325,172 @@ export default function App() {
           </div>
         )}
 
-        {/* Active Buffs Indicator (positioned cleanly below on-canvas body growth gauge) */}
+        {/* DEDICATED FULL-SCREEN EXERCISE ROOM FLOATING HUD */}
+        {hud && isStationRoom && (
+          <>
+            {/* Top-left: Back to Gym + Station badge */}
+            <div className="absolute top-3 left-3 z-20 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => engineRef.current?.exitToGym()}
+                className="flash-btn flex items-center gap-1.5 rounded-xl bg-[#fffdf5]/95 px-3 py-2 text-xs font-extrabold text-[#1b1f2a]"
+                title="Back to Gym Hub (Esc)"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                <span>Gym</span>
+              </button>
+              <div className="flash-panel-sm hidden items-center gap-2 rounded-xl bg-[#1b1f2a]/90 px-3 py-1.5 text-white sm:flex">
+                <span
+                  className="inline-block h-2.5 w-2.5 rounded-full"
+                  style={{ backgroundColor: currentEx.accentColor }}
+                />
+                <span className="font-display text-lg font-extrabold leading-none tracking-wide">
+                  {currentEx.name.toUpperCase()}
+                </span>
+                <span className="font-mono text-[10px] font-bold uppercase text-white/70">
+                  {currentEx.targetLabel}
+                </span>
+              </div>
+            </div>
+
+            {/* Top-right: Compact live Cash / Energy / Pump + Audio & Settings */}
+            <div className="absolute top-3 right-3 z-20 flex items-center gap-1.5">
+              <div className="flash-panel-sm hidden items-center gap-3 rounded-xl bg-[#fffdf5]/92 px-3 py-1.5 font-mono text-xs font-extrabold tabular-nums md:flex">
+                <span className="text-[#0e8a7c]">${hud.cash}</span>
+                <span className={hud.energy < 20 ? 'text-[#f24e3e]' : 'text-[#2e86de]'}>
+                  EN {hud.energy}/{hud.maxEnergy}
+                </span>
+                <span className={hud.megaPump ? 'text-[#e5a100]' : 'text-[#f24e3e]'}>
+                  {hud.megaPump ? 'MAX PUMP!' : `PUMP ${hud.pump}%`}
+                </span>
+                {hud.combo > 1 && <span className="text-[#9333ea]">x{hud.combo}</span>}
+              </div>
+              <button
+                type="button"
+                onClick={() => engineRef.current?.toggleMute()}
+                className="flash-btn flex h-9 w-9 items-center justify-center rounded-xl bg-[#fffdf5]/95 text-[#1b1f2a]"
+                aria-label={hud.muted ? 'Unmute Sound' : 'Mute Sound'}
+                title="Mute All Audio (M)"
+              >
+                {hud.muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => setModal('settings')}
+                className="flash-btn flex h-9 w-9 items-center justify-center rounded-xl bg-[#fffdf5]/95 text-[#1b1f2a]"
+                aria-label="Open Settings"
+                title="Settings & Updates"
+              >
+                <Settings className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Bottom-center: Slim floating workout strip (always 1 crisp row even on mobile!) */}
+            <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex justify-center px-2">
+              <div className="pointer-events-auto flash-panel-sm flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto rounded-2xl bg-[#fffdf5]/94 px-2 py-1 sm:gap-1.5 sm:px-2.5 sm:py-1.5">
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.cycleExercise(-1)}
+                  className="flash-btn flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#f4ead2] text-[#1b1f2a] sm:h-8 sm:w-8"
+                  title="Previous Exercise (Left Arrow)"
+                  aria-label="Previous Exercise"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                </button>
+                <button
+                  type="button"
+                  disabled={hud.weightLevel <= 1}
+                  onClick={() => engineRef.current?.adjustWeight(-1)}
+                  className="flash-btn flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#f4ead2] text-[#1b1f2a] sm:h-8 sm:w-8"
+                  aria-label="Decrease weight"
+                >
+                  <Minus className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+                </button>
+                <div className="min-w-[54px] shrink-0 text-center leading-tight sm:min-w-[74px]">
+                  <p className="font-mono text-[11px] font-extrabold tabular-nums text-[#1b1f2a] sm:text-xs">
+                    {currentWeightDisplay}
+                  </p>
+                  <p className="text-[9px] font-bold text-[#1b1f2a]/60">
+                    Lv {hud.weightLevel}/6
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={hud.weightLevel >= 6}
+                  onClick={() => engineRef.current?.adjustWeight(1)}
+                  className="flash-btn flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#f4ead2] text-[#1b1f2a] sm:h-8 sm:w-8"
+                  aria-label="Increase weight"
+                >
+                  <Plus className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.cycleExercise(1)}
+                  className="flash-btn flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#f4ead2] text-[#1b1f2a] sm:h-8 sm:w-8"
+                  title="Next Exercise (Right Arrow)"
+                  aria-label="Next Exercise"
+                >
+                  <ChevronRight className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                </button>
+
+                <span className="mx-0.5 hidden h-5 w-[2px] shrink-0 bg-[#1b1f2a]/15 sm:inline-block" />
+
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.toggleShirt()}
+                  className={`flash-btn flex h-7 shrink-0 items-center gap-1 rounded-lg px-2 text-[11px] font-extrabold sm:h-8 sm:px-2.5 ${
+                    hud.equipped.top === 'shirtless'
+                      ? 'bg-[#f24e3e] text-white'
+                      : 'bg-[#fde68a] text-[#1b1f2a]'
+                  }`}
+                  title="Shirt On / Off (T)"
+                >
+                  <Shirt className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">
+                    {hud.equipped.top === 'shirtless' ? 'Shirt On' : 'Shirt Off'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.triggerFlex()}
+                  className="flash-btn flex h-7 shrink-0 items-center gap-1 rounded-lg bg-[#f7b801] px-2 text-[11px] font-extrabold text-[#1b1f2a] sm:h-8 sm:px-2.5"
+                  title="Flex (F)"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Flex</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.sipWater()}
+                  className={`flash-btn flex h-7 shrink-0 items-center gap-1 rounded-lg px-2 text-[11px] font-extrabold sm:h-8 sm:px-2.5 ${
+                    hud.lowEnergyHint ? 'bg-[#2e86de] text-white' : 'bg-[#dbeafe] text-[#1b1f2a]'
+                  }`}
+                  title="Water +35 Energy (W)"
+                >
+                  <Droplets className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Water</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.restNextDay()}
+                  className="flash-btn flex h-7 shrink-0 items-center gap-1 rounded-lg bg-[#e9d5ff] px-2 text-[11px] font-extrabold text-[#1b1f2a] sm:h-8 sm:px-2.5"
+                  title="Rest & Next Day (R)"
+                >
+                  <Moon className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Rest</span>
+                </button>
+              </div>
+            </div>
+          </>
+        )}
+
+        {/* Active Buffs Indicator */}
         {hud &&
           hud.screen === 'PLAYING' &&
           (hud.buffs.proteinTimer > 0 ||
             hud.buffs.preWorkoutTimer > 0 ||
             hud.buffs.creatineTimer > 0) && (
-            <div className="pointer-events-none absolute top-[102px] left-3 flex flex-col gap-1.5 lg:top-[74px]">
+            <div className={`pointer-events-none absolute left-3 flex flex-col gap-1.5 ${isStationRoom ? 'top-14' : 'top-[102px] lg:top-[74px]'}`}>
               {hud.buffs.proteinTimer > 0 && (
                 <div className="flash-panel-sm rounded-lg px-2.5 py-1 font-mono text-xs font-bold tabular-nums text-[#0e8a7c]">
                   Protein +30% · {Math.ceil(hud.buffs.proteinTimer)}s
@@ -455,7 +621,7 @@ export default function App() {
                 )}
               </div>
               <p className="rounded-lg border-2 border-[#1b1f2a]/70 bg-[#fffdf5]/92 px-3 py-1 text-center text-xs font-bold text-[#1b1f2a]/85">
-                Space / Click to Lift · 1–9, 0 Switch Station · F Flex · T Shirt · B Music · M Mute
+                Space / Click to Lift · 1–9, E, C, Q, H, 0 Switch Station · F Flex · T Shirt · B Music · M Mute
               </p>
             </div>
           </div>
@@ -503,8 +669,8 @@ export default function App() {
         )}
       </main>
 
-      {/* BOTTOM WORKOUT DOCK */}
-      {hud && hud.screen === 'PLAYING' && (
+      {/* BOTTOM WORKOUT DOCK (shown in Gym Hub; hides automatically inside full-screen station room!) */}
+      {hud && hud.screen === 'PLAYING' && !isStationRoom && (
         <footer className="z-20 flex shrink-0 flex-col gap-1.5 border-t-[3px] border-[#1b1f2a] bg-[#fffdf5] px-3 py-2">
           {/* Row 1: Muscle Group Filters + Active Station Row */}
           <div className="flex flex-wrap items-center justify-between gap-2">

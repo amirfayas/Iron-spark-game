@@ -4,10 +4,14 @@ export type ExerciseId =
   | 'curls'
   | 'cable_push'
   | 'bench'
+  | 'db_bench'
   | 'pec_fly'
+  | 'ohp'
   | 'lat_pulldown'
   | 'squat'
   | 'leg_press'
+  | 'leg_ext'
+  | 'calf_raise'
   | 'abs'
   | 'hanging_raise'
   | 'treadmill';
@@ -45,10 +49,14 @@ export interface ExerciseWeights {
   curls: number;         // level 1..6
   cable_push: number;    // level 1..6
   bench: number;         // level 1..6
+  db_bench: number;      // level 1..6
   pec_fly: number;       // level 1..6
+  ohp: number;           // level 1..6
   lat_pulldown: number;  // level 1..6
   squat: number;         // level 1..6
   leg_press: number;     // level 1..6
+  leg_ext: number;       // level 1..6
+  calf_raise: number;    // level 1..6
   abs: number;           // level 1..6
   hanging_raise: number; // level 1..6
   treadmill: number;     // level 1..6
@@ -284,6 +292,7 @@ export interface StageShowState {
 
 export interface HUDState {
   screen: GameScreen;
+  viewMode: 'hub' | 'station';
   day: number;
   cash: number;
   energy: number;

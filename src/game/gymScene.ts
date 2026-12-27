@@ -50,18 +50,53 @@ export function drawGymScene(ctx: CanvasRenderingContext2D, p: GymSceneParams): 
   const hasLights = gymUpgrades.includes('gym_lights');
   const hasVipCoach = gymUpgrades.includes('gym_hype_crew');
 
-  // --- WALL BACKGROUND ---
+  // --- ARCHITECTURAL 3-BAY GYM WALL (Brick wings + warm sunlit plaster center bay!) ---
+  const leftBayW = Math.max(120, Math.min(250, w * 0.21));
+  const rightBayX = w - leftBayW;
+
   const wallGrad = ctx.createLinearGradient(0, 0, 0, floorY);
-  wallGrad.addColorStop(0, hasLights ? '#FAF3DE' : '#F4EBD3');
-  wallGrad.addColorStop(0.65, '#ECE7D5');
-  wallGrad.addColorStop(1, '#DCE4DF');
+  wallGrad.addColorStop(0, hasLights ? '#FAF4DF' : '#F3EBD6');
+  wallGrad.addColorStop(0.7, '#EAE4D0');
+  wallGrad.addColorStop(1, '#D5DDD7');
   ctx.fillStyle = wallGrad;
   ctx.fillRect(0, 0, w, floorY);
 
-  // Subtle retro wainscot panel along lower wall
-  const wainscotY = floorY - 122;
-  ctx.fillStyle = '#D2DED8';
-  ctx.fillRect(0, wainscotY, w, floorY - wainscotY);
+  // Warm retro brick accent panels on left & right wings
+  for (const bxStart of [0, rightBayX]) {
+    ctx.save();
+    const brickGrad = ctx.createLinearGradient(bxStart, 0, bxStart + leftBayW, floorY);
+    brickGrad.addColorStop(0, '#B9614B');
+    brickGrad.addColorStop(1, '#8E4234');
+    ctx.fillStyle = brickGrad;
+    ctx.fillRect(bxStart, 0, leftBayW, floorY);
+    ctx.beginPath();
+    ctx.rect(bxStart, 0, leftBayW, floorY);
+    ctx.clip();
+    ctx.strokeStyle = 'rgba(27,31,42,0.16)';
+    ctx.lineWidth = 1.6;
+    const rowH = 22;
+    for (let ry = 0; ry < floorY; ry += rowH) {
+      const off = (Math.floor(ry / rowH) % 2) * 26;
+      ctx.beginPath();
+      ctx.moveTo(bxStart, ry);
+      ctx.lineTo(bxStart + leftBayW, ry);
+      ctx.stroke();
+      for (let rx = bxStart - 26 + off; rx < bxStart + leftBayW + 26; rx += 52) {
+        ctx.beginPath();
+        ctx.moveTo(rx, ry);
+        ctx.lineTo(rx, ry + rowH);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  // Lower dark slate wainscot trim across center bay
+  const wainscotY = floorY - 110;
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(leftBayW, wainscotY, rightBayX - leftBayW, floorY - wainscotY);
+  ctx.fillStyle = '#475569';
+  ctx.fillRect(leftBayW, wainscotY, rightBayX - leftBayW, 8);
   ctx.strokeStyle = INK;
   ctx.lineWidth = 3;
   ctx.beginPath();
@@ -69,28 +104,96 @@ export function drawGymScene(ctx: CanvasRenderingContext2D, p: GymSceneParams): 
   ctx.lineTo(w, wainscotY);
   ctx.stroke();
 
-  // Brick/panel vertical lines
-  ctx.strokeStyle = 'rgba(27,31,42,0.08)';
-  ctx.lineWidth = 2;
-  for (let vx = 48; vx < w; vx += 96) {
+  // Steel industrial I-beam columns cleanly framing the center hero stage!
+  for (const colX of [leftBayW - 14, rightBayX - 14]) {
+    ctx.fillStyle = '#2B3442';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3.2;
+    ctx.fillRect(colX, 0, 28, floorY);
+    ctx.strokeRect(colX, 0, 28, floorY);
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(colX + 6, 0, 6, floorY);
+    ctx.fillStyle = '#1E293B';
+    for (let rv = 28; rv < floorY - 18; rv += 68) {
+      ctx.beginPath();
+      ctx.arc(colX + 14, rv, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // --- OVERHEAD STEEL CEILING TRUSS & HANGING INDUSTRIAL LAMPS ---
+  ctx.fillStyle = '#1E293B';
+  ctx.fillRect(0, 0, w, 18);
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 2.5;
+  for (let tx = 0; tx < w; tx += 44) {
     ctx.beginPath();
-    ctx.moveTo(vx, wainscotY);
-    ctx.lineTo(vx, floorY);
+    ctx.moveTo(tx, 18);
+    ctx.lineTo(tx + 22, 0);
+    ctx.lineTo(tx + 44, 18);
     ctx.stroke();
   }
 
-  // --- TALL ARCHED SUNLIT WINDOWS ---
-  const winPositions = [w * 0.14, w * 0.86];
-  const winW = Math.min(130, w * 0.11);
-  const winH = Math.min(230, floorY * 0.56);
-  const winTop = Math.max(46, floorY * 0.12);
+  const lampXs = [w * 0.34, w * 0.5, w * 0.66];
+  for (const lx of lampXs) {
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(lx, 18);
+    ctx.lineTo(lx, 40);
+    ctx.stroke();
+    ctx.fillStyle = '#334155';
+    ctx.beginPath();
+    ctx.moveTo(lx - 24, 54);
+    ctx.lineTo(lx - 12, 38);
+    ctx.lineTo(lx + 12, 38);
+    ctx.lineTo(lx + 24, 54);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Glowing bulb + warm soft volumetric cone down onto platform!
+    ctx.fillStyle = hasLights ? '#FFF7B2' : '#FFE8A3';
+    ctx.beginPath();
+    ctx.ellipse(lx, 54, 10, 4.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    const beamAlpha = hasLights ? 0.22 : 0.12;
+    const beamGrad = ctx.createLinearGradient(lx, 54, lx, floorY + 24);
+    beamGrad.addColorStop(0, `rgba(255, 232, 140, ${beamAlpha})`);
+    beamGrad.addColorStop(1, 'rgba(255, 232, 140, 0)');
+    ctx.fillStyle = beamGrad;
+    ctx.beginPath();
+    ctx.moveTo(lx - 18, 54);
+    ctx.lineTo(lx + 18, 54);
+    ctx.lineTo(lx + 130, floorY + 24);
+    ctx.lineTo(lx - 130, floorY + 24);
+    ctx.closePath();
+    ctx.fill();
+  }
 
-  for (const wx of winPositions) {
+  // --- CLEAN ARCHED SUNLIT WINDOWS (centered inside left & right brick wings!) ---
+  const winW = Math.min(116, leftBayW * 0.56);
+  const winH = Math.min(200, floorY * 0.48);
+  const winTop = Math.max(54, floorY * 0.14);
+  const winCenters = [leftBayW * 0.52, rightBayX + leftBayW * 0.48];
+
+  for (const wx of winCenters) {
+    if (winW < 54) continue;
     const left = wx - winW / 2;
     ctx.save();
-    ctx.fillStyle = '#BEE3F8';
+    // Thick cream plaster arch frame
+    ctx.fillStyle = '#FFFDF5';
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 3.5;
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(left - 6, winTop + winH + 6);
+    ctx.lineTo(left - 6, winTop + winW / 2);
+    ctx.arc(wx, winTop + winW / 2, winW / 2 + 6, Math.PI, 0, false);
+    ctx.lineTo(left + winW + 6, winTop + winH + 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#B8E4FA';
     ctx.beginPath();
     ctx.moveTo(left, winTop + winH);
     ctx.lineTo(left, winTop + winW / 2);
@@ -100,84 +203,73 @@ export function drawGymScene(ctx: CanvasRenderingContext2D, p: GymSceneParams): 
     ctx.fill();
     ctx.stroke();
 
-    // Soft clouds drifting outside
     ctx.save();
     ctx.clip();
-    const skyShift = (time * 12) % (winW + 80);
+    const skyShift = (time * 10) % (winW + 70);
     ctx.fillStyle = '#FFFDF5';
     ctx.beginPath();
-    ctx.arc(left + skyShift - 20, winTop + 56, 22, 0, Math.PI * 2);
-    ctx.arc(left + skyShift, winTop + 48, 28, 0, Math.PI * 2);
-    ctx.arc(left + skyShift + 24, winTop + 58, 20, 0, Math.PI * 2);
+    ctx.arc(left + skyShift - 18, winTop + 48, 18, 0, Math.PI * 2);
+    ctx.arc(left + skyShift, winTop + 42, 24, 0, Math.PI * 2);
+    ctx.arc(left + skyShift + 20, winTop + 50, 16, 0, Math.PI * 2);
     ctx.fill();
-
-    // Sunbeams slanting across window
-    ctx.fillStyle = 'rgba(255, 244, 190, 0.45)';
+    ctx.fillStyle = 'rgba(255, 246, 196, 0.36)';
     ctx.fillRect(left, winTop, winW, winH);
     ctx.restore();
 
     // Mullions
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 2.6;
     ctx.beginPath();
     ctx.moveTo(wx, winTop);
     ctx.lineTo(wx, winTop + winH);
-    ctx.moveTo(left, winTop + winH * 0.5);
-    ctx.lineTo(left + winW, winTop + winH * 0.5);
+    ctx.moveTo(left, winTop + winH * 0.52);
+    ctx.lineTo(left + winW, winTop + winH * 0.52);
     ctx.stroke();
-    ctx.restore();
-
-    // Warm floor sunbeam ray
-    ctx.save();
-    const rayGrad = ctx.createLinearGradient(wx, winTop, wx - 160, floorY + 80);
-    rayGrad.addColorStop(0, 'rgba(255, 238, 165, 0.25)');
-    rayGrad.addColorStop(1, 'rgba(255, 238, 165, 0)');
-    ctx.fillStyle = rayGrad;
-    ctx.beginPath();
-    ctx.moveTo(left, winTop + 40);
-    ctx.lineTo(left + winW, winTop + 40);
-    ctx.lineTo(wx + 60, floorY + 60);
-    ctx.lineTo(wx - 210, floorY + 60);
-    ctx.closePath();
-    ctx.fill();
     ctx.restore();
   }
 
-  // --- HUGE WALL MIRROR ---
-  const mirW = Math.min(440, w * 0.36);
-  const mirH = Math.min(205, floorY * 0.46);
+  // --- HUGE CENTER GYM MIRROR (cleanly framed, zero overlap!) ---
+  const centerSpan = rightBayX - leftBayW;
+  const mirW = Math.min(430, Math.max(220, centerSpan * 0.62));
+  const mirH = Math.min(185, floorY * 0.42);
   const mirX = w / 2 - mirW / 2;
   const mirY = floorY - mirH - 18;
   ctx.save();
-  ctx.fillStyle = hasMirrors ? '#D6F5F1' : '#CFE2E8';
+  ctx.fillStyle = '#1E293B';
   ctx.strokeStyle = INK;
-  ctx.lineWidth = 4;
+  ctx.lineWidth = 3.5;
   ctx.beginPath();
-  ctx.roundRect(mirX, mirY, mirW, mirH, 10);
+  ctx.roundRect(mirX - 8, mirY - 8, mirW + 16, mirH + 16, 12);
   ctx.fill();
   ctx.stroke();
 
-  // Mirror diagonal shine bands
+  const mirGrad = ctx.createLinearGradient(mirX, mirY, mirX + mirW, mirY + mirH);
+  mirGrad.addColorStop(0, hasMirrors ? '#D4F5F0' : '#CCE1EA');
+  mirGrad.addColorStop(0.5, '#EBF7FA');
+  mirGrad.addColorStop(1, hasMirrors ? '#BCECE5' : '#BDD5E0');
+  ctx.fillStyle = mirGrad;
+  ctx.beginPath();
+  ctx.roundRect(mirX, mirY, mirW, mirH, 7);
+  ctx.fill();
+  ctx.stroke();
+
   ctx.save();
   ctx.clip();
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.48)';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
   ctx.beginPath();
-  ctx.moveTo(mirX + 32, mirY);
-  ctx.lineTo(mirX + 86, mirY);
-  ctx.lineTo(mirX + 18, mirY + mirH);
-  ctx.lineTo(mirX - 36, mirY + mirH);
+  ctx.moveTo(mirX + 34, mirY);
+  ctx.lineTo(mirX + 78, mirY);
+  ctx.lineTo(mirX + 12, mirY + mirH);
+  ctx.lineTo(mirX - 32, mirY + mirH);
   ctx.closePath();
   ctx.fill();
-
   ctx.beginPath();
-  ctx.moveTo(mirX + mirW - 110, mirY);
-  ctx.lineTo(mirX + mirW - 76, mirY);
-  ctx.lineTo(mirX + mirW - 144, mirY + mirH);
-  ctx.lineTo(mirX + mirW - 178, mirY + mirH);
+  ctx.moveTo(mirX + mirW - 92, mirY);
+  ctx.lineTo(mirX + mirW - 64, mirY);
+  ctx.lineTo(mirX + mirW - 130, mirY + mirH);
+  ctx.lineTo(mirX + mirW - 158, mirY + mirH);
   ctx.closePath();
   ctx.fill();
-
-  // Pro mirror LED trim if upgraded!
   if (hasMirrors) {
     ctx.strokeStyle = '#16B5A3';
     ctx.lineWidth = 6;
@@ -186,140 +278,153 @@ export function drawGymScene(ctx: CanvasRenderingContext2D, p: GymSceneParams): 
   ctx.restore();
   ctx.restore();
 
-  // --- WALL SCOREBOARD BANNER ---
-  const boardW = 240;
-  const boardH = 54;
+  // --- WALL SCOREBOARD BANNER (centered neatly ABOVE the mirror!) ---
+  const boardW = Math.min(260, centerSpan * 0.52);
+  const boardH = 50;
   const boardX = w / 2 - boardW / 2;
-  const boardY = Math.max(18, mirY - 72);
+  const boardY = Math.max(66, mirY - 68);
   ctx.fillStyle = '#1B1F2A';
   ctx.strokeStyle = '#F7B801';
   ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.roundRect(boardX, boardY, boardW, boardH, 10);
+  ctx.roundRect(boardX, boardY, boardW, boardH, 9);
   ctx.fill();
   ctx.stroke();
-
   ctx.fillStyle = '#F7B801';
-  ctx.font = '800 18px "Barlow Condensed", "Impact", sans-serif';
+  ctx.font = '800 17px "Barlow Condensed", "Impact", sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText(`DAY ${day}  ·  TIER ${tier}  ·  ${Math.round(overall)}%`, w / 2, boardY + 25);
+  ctx.fillText(`DAY ${day}  ·  STAGE ${tier}  ·  ${Math.round(overall)}%`, w / 2, boardY + 23);
   ctx.fillStyle = megaPump ? '#FFE066' : '#DCE4EC';
-  ctx.font = '700 12px "JetBrains Mono", monospace';
-  ctx.fillText(megaPump ? 'MEGA PUMP ACTIVE!!' : combo > 1 ? `STREAK x${combo}` : 'IRON SPARK GYM', w / 2, boardY + 44);
+  ctx.font = '700 11px "JetBrains Mono", monospace';
+  ctx.fillText(
+    megaPump ? 'MEGA PUMP ACTIVE!!' : combo > 1 ? `STREAK x${combo}` : 'IRON SPARK ATHLETIC CLUB',
+    w / 2,
+    boardY + 41
+  );
 
-  // --- MOTIVATIONAL POSTERS ---
-  const posters = [
-    { x: w * 0.27, y: mirY + 8, bg: '#F24E3E', l1: 'EAT.', l2: 'LIFT.', l3: 'FLEX.' },
-    { x: w * 0.73, y: mirY + 8, bg: '#2E86DE', l1: 'NO', l2: 'LEG DAY', l3: 'EXCUSES' },
-  ];
-  for (const ps of posters) {
-    if (Math.abs(ps.x - w / 2) < mirW / 2 + 52) continue;
+  // --- CLEAN SIDE POSTERS (only when center bay has generous room — zero overlap!) ---
+  if (centerSpan > mirW + 170) {
+    const posterItems = [
+      { x: leftBayW + (mirX - leftBayW) * 0.5, bg: '#F24E3E', l1: 'EARN', l2: 'EVERY', l3: 'REP.' },
+      { x: mirX + mirW + (rightBayX - (mirX + mirW)) * 0.5, bg: '#2E86DE', l1: 'PURE', l2: 'IRON', l3: 'POWER' },
+    ];
+    for (const ps of posterItems) {
+      ctx.save();
+      ctx.translate(ps.x, mirY + 12);
+      ctx.fillStyle = '#FFFDF5';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.roundRect(-36, 0, 72, 92, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = ps.bg;
+      ctx.fillRect(-29, 7, 58, 78);
+      ctx.fillStyle = '#FFFDF5';
+      ctx.font = '800 15px "Barlow Condensed", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(ps.l1, 0, 30);
+      ctx.fillText(ps.l2, 0, 51);
+      ctx.fillText(ps.l3, 0, 72);
+      ctx.restore();
+    }
+  }
+
+  // --- WALL CLOCK (cleanly positioned on left side of center bay!) ---
+  const clockX = leftBayW + 48;
+  const clockY = Math.max(82, boardY + 24);
+  if (clockX < boardX - 36) {
     ctx.save();
-    ctx.translate(ps.x, ps.y);
+    ctx.translate(clockX, clockY);
     ctx.fillStyle = '#FFFDF5';
     ctx.strokeStyle = INK;
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.roundRect(-42, 0, 84, 104, 6);
+    ctx.arc(0, 0, 22, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-
-    ctx.fillStyle = ps.bg;
-    ctx.fillRect(-34, 8, 68, 88);
-    ctx.fillStyle = '#FFFDF5';
-    ctx.font = '800 17px "Barlow Condensed", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(ps.l1, 0, 34);
-    ctx.fillText(ps.l2, 0, 58);
-    ctx.fillText(ps.l3, 0, 82);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      ctx.strokeStyle = i % 3 === 0 ? INK : 'rgba(27,31,42,0.45)';
+      ctx.lineWidth = i % 3 === 0 ? 2.2 : 1.3;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 15, Math.sin(a) * 15);
+      ctx.lineTo(Math.cos(a) * 18.5, Math.sin(a) * 18.5);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(time * 0.12 - Math.PI / 2) * 9, Math.sin(time * 0.12 - Math.PI / 2) * 9);
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(time * 0.7 - Math.PI / 2) * 14, Math.sin(time * 0.7 - Math.PI / 2) * 14);
+    ctx.stroke();
+    ctx.strokeStyle = '#F24E3E';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(time * 3.1 - Math.PI / 2) * 16, Math.sin(time * 3.1 - Math.PI / 2) * 16);
+    ctx.stroke();
+    ctx.fillStyle = INK;
+    ctx.beginPath();
+    ctx.arc(0, 0, 2.3, 0, Math.PI * 2);
+    ctx.fill();
     ctx.restore();
   }
 
-  // --- ANIMATED WALL CLOCK (with hour tick marks & sweep second hand) ---
-  const clockX = w * 0.26;
-  const clockY = Math.max(48, winTop + 26);
-  ctx.save();
-  ctx.translate(clockX, clockY);
-  ctx.fillStyle = '#FFFDF5';
-  ctx.strokeStyle = INK;
-  ctx.lineWidth = 3.2;
-  ctx.beginPath();
-  ctx.arc(0, 0, 24, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * Math.PI * 2;
-    ctx.strokeStyle = i % 3 === 0 ? INK : 'rgba(27,31,42,0.45)';
-    ctx.lineWidth = i % 3 === 0 ? 2.4 : 1.4;
+  // --- HANGING HEAVY BAG (far left corner, clears window cleanly!) ---
+  if (w > 760) {
+    const bagX = Math.max(40, leftBayW * 0.19);
+    const bagSwing = Math.sin(time * 1.9) * 0.045;
+    ctx.save();
+    ctx.translate(bagX, 18);
+    ctx.rotate(bagSwing);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.moveTo(Math.cos(a) * 17, Math.sin(a) * 17);
-    ctx.lineTo(Math.cos(a) * 20.5, Math.sin(a) * 20.5);
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, 74);
     ctx.stroke();
+    ctx.fillStyle = '#B91C1C';
+    ctx.beginPath();
+    ctx.roundRect(-20, 70, 40, 118, 16);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#1B1F2A';
+    ctx.fillRect(-20, 102, 40, 16);
+    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    ctx.fillRect(-12, 82, 7, 94);
+    ctx.restore();
   }
-  ctx.strokeStyle = INK;
-  ctx.lineWidth = 2.6;
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.lineTo(Math.cos(time * 0.12 - Math.PI / 2) * 10, Math.sin(time * 0.12 - Math.PI / 2) * 10);
-  ctx.moveTo(0, 0);
-  ctx.lineTo(Math.cos(time * 0.7 - Math.PI / 2) * 15, Math.sin(time * 0.7 - Math.PI / 2) * 15);
-  ctx.stroke();
-  ctx.strokeStyle = '#F24E3E';
-  ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.lineTo(Math.cos(time * 3.1 - Math.PI / 2) * 17, Math.sin(time * 3.1 - Math.PI / 2) * 17);
-  ctx.stroke();
-  ctx.fillStyle = INK;
-  ctx.beginPath();
-  ctx.arc(0, 0, 2.5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
 
-  // --- SWAYING PUNCHING BAG ---
-  const bagX = w * 0.08;
-  const bagSwing = Math.sin(time * 1.9) * 0.06;
-  ctx.save();
-  ctx.translate(bagX, 0);
-  ctx.rotate(bagSwing);
-  ctx.strokeStyle = INK;
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.lineTo(0, 76);
-  ctx.stroke();
-  ctx.fillStyle = '#C92A2A';
-  ctx.beginPath();
-  ctx.roundRect(-24, 72, 48, 134, 18);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = '#1B1F2A';
-  ctx.fillRect(-24, 108, 48, 18);
-  ctx.fillStyle = 'rgba(255,255,255,0.22)';
-  ctx.fillRect(-15, 84, 9, 108);
-  ctx.restore();
-
-  // --- FLOORING ---
+  // --- RICH PERSPECTIVE WOOD FLOORING ---
   const floorGrad = ctx.createLinearGradient(0, floorY, 0, h);
-  floorGrad.addColorStop(0, '#DF9F54');
-  floorGrad.addColorStop(0.28, '#C8843B');
-  floorGrad.addColorStop(1, '#A66727');
+  floorGrad.addColorStop(0, '#DA9E58');
+  floorGrad.addColorStop(0.32, '#C27E38');
+  floorGrad.addColorStop(1, '#925821');
   ctx.fillStyle = floorGrad;
   ctx.fillRect(0, floorY, w, h - floorY);
 
-  // Floorboard plank lines
-  ctx.strokeStyle = 'rgba(27,31,42,0.18)';
-  ctx.lineWidth = 2;
+  // Horizontal planks + subtle perspective board seams radiating from center horizon!
+  ctx.strokeStyle = 'rgba(27,31,42,0.16)';
+  ctx.lineWidth = 1.8;
   for (let i = 0; i < 6; i++) {
-    const py = floorY + 20 + i * 28;
+    const py = floorY + 18 + i * 26;
     if (py > h) break;
     ctx.beginPath();
     ctx.moveTo(0, py);
     ctx.lineTo(w, py);
     ctx.stroke();
   }
+  ctx.strokeStyle = 'rgba(27,31,42,0.1)';
+  for (let px = -4; px <= 4; px++) {
+    ctx.beginPath();
+    ctx.moveTo(w / 2 + px * 110, floorY);
+    ctx.lineTo(w / 2 + px * 210, h);
+    ctx.stroke();
+  }
 
-  // Bold floor horizon line
   ctx.strokeStyle = INK;
   ctx.lineWidth = 4;
   ctx.beginPath();
@@ -327,66 +432,73 @@ export function drawGymScene(ctx: CanvasRenderingContext2D, p: GymSceneParams): 
   ctx.lineTo(w, floorY);
   ctx.stroke();
 
-  // --- CENTER RUBBER LIFTING PLATFORM ---
-  const platW = Math.min(460, w * 0.42);
-  ctx.fillStyle = '#2E3540';
+  // --- CENTER BEVELED RUBBER + MAPLE LIFTING PLATFORM ---
+  const platW = Math.min(480, Math.max(290, centerSpan * 0.72));
+  ctx.fillStyle = '#252B36';
   ctx.strokeStyle = INK;
   ctx.lineWidth = 3.5;
   ctx.beginPath();
-  ctx.moveTo(w / 2 - platW * 0.46, floorY + 4);
-  ctx.lineTo(w / 2 + platW * 0.46, floorY + 4);
+  ctx.moveTo(w / 2 - platW * 0.45, floorY + 4);
+  ctx.lineTo(w / 2 + platW * 0.45, floorY + 4);
   ctx.lineTo(w / 2 + platW * 0.54, floorY + 62);
   ctx.lineTo(w / 2 - platW * 0.54, floorY + 62);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
 
-  // Center wood inlay accent
-  ctx.fillStyle = '#E5A100';
-  ctx.fillRect(w / 2 - platW * 0.24, floorY + 12, platW * 0.48, 42);
+  // Warm maple center deck inlay + rubber trim speckles
+  ctx.fillStyle = '#E6B25E';
+  ctx.beginPath();
+  ctx.moveTo(w / 2 - platW * 0.24, floorY + 10);
+  ctx.lineTo(w / 2 + platW * 0.24, floorY + 10);
+  ctx.lineTo(w / 2 + platW * 0.28, floorY + 54);
+  ctx.lineTo(w / 2 - platW * 0.28, floorY + 54);
+  ctx.closePath();
+  ctx.fill();
   ctx.strokeStyle = INK;
-  ctx.lineWidth = 2.5;
-  ctx.strokeRect(w / 2 - platW * 0.24, floorY + 12, platW * 0.48, 42);
+  ctx.lineWidth = 2.4;
+  ctx.stroke();
 
-  // --- WEIGHT RACK (left rear) ---
-  const rackX = w * 0.2;
+  // --- LEFT BAY DUMBBELL RACK (neatly anchored flush on floor inside left brick bay!) ---
+  const rackX = leftBayW * 0.52;
   const rackY = floorY - 2;
   ctx.save();
   ctx.translate(rackX, rackY);
+  ctx.fillStyle = 'rgba(27,31,42,0.2)';
+  ctx.beginPath();
+  ctx.ellipse(0, 4, 62, 7, 0, 0, Math.PI * 2);
+  ctx.fill();
   ctx.fillStyle = '#334155';
   ctx.strokeStyle = INK;
-  ctx.lineWidth = 3;
+  ctx.lineWidth = 2.8;
   ctx.beginPath();
-  ctx.roundRect(-58, -58, 116, 12, 4);
-  ctx.roundRect(-58, -30, 116, 12, 4);
+  ctx.roundRect(-52, -56, 104, 11, 4);
+  ctx.roundRect(-52, -29, 104, 11, 4);
   ctx.fill();
   ctx.stroke();
-  ctx.fillRect(-52, -56, 8, 56);
-  ctx.fillRect(44, -56, 8, 56);
-  ctx.strokeRect(-52, -56, 8, 56);
-  ctx.strokeRect(44, -56, 8, 56);
-
-  // Mini dumbbells on rack
+  ctx.fillRect(-46, -54, 8, 54);
+  ctx.fillRect(38, -54, 8, 54);
+  ctx.strokeRect(-46, -54, 8, 54);
+  ctx.strokeRect(38, -54, 8, 54);
   for (let i = -2; i <= 2; i++) {
     ctx.fillStyle = hasGoldRack ? '#E5A100' : '#475569';
     ctx.beginPath();
-    ctx.roundRect(i * 21 - 8, -72, 16, 14, 3);
+    ctx.roundRect(i * 19 - 7, -69, 14, 13, 3);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = i % 2 === 0 ? '#F24E3E' : '#2E86DE';
     ctx.beginPath();
-    ctx.roundRect(i * 21 - 9, -44, 18, 14, 3);
+    ctx.roundRect(i * 19 - 8, -42, 16, 13, 3);
     ctx.fill();
     ctx.stroke();
   }
   ctx.restore();
 
-  // --- CHALK BOWL STAND (left side of lifting platform) ---
-  if (w > 640) {
-    const chX = w / 2 - platW * 0.52 - 34;
-    const chY = floorY + 8;
+  // --- CHALK BOWL STAND (just left of platform, clears every machine!) ---
+  if (w > 780) {
+    const chX = w / 2 - platW * 0.56 - 26;
     ctx.save();
-    ctx.translate(chX, chY);
+    ctx.translate(chX, floorY + 8);
     ctx.fillStyle = 'rgba(27,31,42,0.18)';
     ctx.beginPath();
     ctx.ellipse(0, 3, 18, 5, 0, 0, Math.PI * 2);
@@ -394,34 +506,31 @@ export function drawGymScene(ctx: CanvasRenderingContext2D, p: GymSceneParams): 
     ctx.fillStyle = '#475569';
     ctx.strokeStyle = INK;
     ctx.lineWidth = 2.5;
-    ctx.fillRect(-4, -46, 8, 46);
-    ctx.strokeRect(-4, -46, 8, 46);
+    ctx.fillRect(-4, -44, 8, 44);
+    ctx.strokeRect(-4, -44, 8, 44);
     ctx.beginPath();
     ctx.roundRect(-14, -4, 28, 6, 3);
     ctx.fill();
     ctx.stroke();
-    // Bowl basin
     ctx.fillStyle = '#334155';
     ctx.beginPath();
-    ctx.roundRect(-16, -58, 32, 14, 5);
+    ctx.roundRect(-16, -56, 32, 13, 5);
     ctx.fill();
     ctx.stroke();
-    // White chalk mound
     ctx.fillStyle = '#FFFDF5';
     ctx.beginPath();
-    ctx.arc(0, -58, 12, Math.PI, 0, false);
+    ctx.arc(0, -56, 12, Math.PI, 0, false);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
     ctx.restore();
   }
 
-  // --- WATER COOLER DISPENSER (right rear wall) ---
-  if (w > 780) {
-    const wcX = w * 0.72;
-    const wcY = floorY - 2;
+  // --- RIGHT BAY WATER COOLER & POTTED FERN (neatly anchored in right brick wing!) ---
+  if (w > 760) {
+    const wcX = rightBayX + leftBayW * 0.34;
     ctx.save();
-    ctx.translate(wcX, wcY);
+    ctx.translate(wcX, floorY - 2);
     ctx.fillStyle = '#FFFDF5';
     ctx.strokeStyle = INK;
     ctx.lineWidth = 2.6;
@@ -429,29 +538,53 @@ export function drawGymScene(ctx: CanvasRenderingContext2D, p: GymSceneParams): 
     ctx.roundRect(-16, -56, 32, 56, 4);
     ctx.fill();
     ctx.stroke();
-    // Hot & cold taps
     ctx.fillStyle = '#2E86DE';
     ctx.fillRect(-8, -38, 6, 7);
     ctx.fillStyle = '#F24E3E';
     ctx.fillRect(2, -38, 6, 7);
-    // Blue jug with rising animated bubble
     ctx.fillStyle = 'rgba(56, 189, 248, 0.72)';
     ctx.beginPath();
     ctx.roundRect(-14, -88, 28, 34, 8);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,255,0.65)';
+    ctx.fillStyle = 'rgba(255,255,255,0.68)';
     const bY = -62 - ((time * 14) % 22);
     ctx.beginPath();
     ctx.arc(-4 + Math.sin(time * 3) * 2, bY, 2.5, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.38)';
-    ctx.fillRect(-10, -82, 5, 22);
+    ctx.restore();
+
+    // Warm potted gym plant beside cooler for natural color contrast
+    const plX = rightBayX + leftBayW * 0.72;
+    ctx.save();
+    ctx.translate(plX, floorY - 2);
+    ctx.fillStyle = '#C2410C';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(-14, -26);
+    ctx.lineTo(14, -26);
+    ctx.lineTo(10, 0);
+    ctx.lineTo(-10, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#15803D';
+    for (const ang of [-0.65, -0.25, 0.25, 0.65]) {
+      ctx.save();
+      ctx.translate(0, -26);
+      ctx.rotate(ang + Math.sin(time * 1.4 + ang) * 0.04);
+      ctx.beginPath();
+      ctx.ellipse(0, -18, 8, 19, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
     ctx.restore();
   }
 
   // --- EXPRESSIVE REACTIVE NPC COACH / SPOTTER ASSISTANT ("Coach Gus") ---
-  const coachX = Math.min(w - 64, w * 0.81);
+  const coachX = Math.min(rightBayX - 42, w / 2 + platW * 0.56 + 38);
   const coachY = floorY + 8;
   const isCheering = coachCheer > 0.14 || coachMood === 'cheer' || coachMood === 'hype' || megaPump;
   const isWobble = coachMood === 'wobble';

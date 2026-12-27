@@ -376,7 +376,7 @@ export function SettingsModal({
                 </p>
                 <div className="grid grid-cols-2 gap-1.5 text-xs font-semibold text-[#1b1f2a]/85 sm:grid-cols-3">
                   <span><strong>Space / Click:</strong> Lift Rep</span>
-                  <span><strong>1–9, 0:</strong> Switch Station</span>
+                  <span><strong>1–9, E, C, Q, H, 0:</strong> Switch Station</span>
                   <span><strong>A / D:</strong> Sprint Stride</span>
                   <span><strong>F:</strong> Flex Pose</span>
                   <span><strong>T:</strong> Shirt On / Off</span>
@@ -632,7 +632,7 @@ export function SettingsModal({
                       Iron Spark · v{APP_VERSION}
                     </p>
                     <p className="text-xs font-bold text-[#1b1f2a]/65">
-                      10 targeted gym machines · 7 transformation stages · Endless synth OST
+                      14 targeted gym machines · 7 transformation stages · Endless synth OST
                     </p>
                   </div>
                 </div>

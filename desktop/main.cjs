@@ -6,8 +6,63 @@ const { spawn } = require('child_process');
 
 const GITHUB_RELEASES_URL = 'https://github.com/amirfayas/Iron-spark-game/releases/latest';
 
-// Keep save data safely in AppData even when the portable .exe is updated or moved!
+// Keep ALL saves, caches, logs, and temp files strictly inside Windows AppData / Temp.
+// Never create folders, debug.log, or temp update files on the Desktop or beside IronSpark.exe!
 app.setName('IronSpark');
+app.commandLine.appendSwitch('disable-logging');
+app.commandLine.appendSwitch('log-level', '3');
+
+const USER_DATA_DIR = path.join(app.getPath('appData'), 'IronSpark');
+const TEMP_WORK_DIR = path.join(app.getPath('temp'), 'IronSpark-runtime');
+const TEMP_UPDATE_DIR = path.join(app.getPath('temp'), 'IronSpark-updater');
+
+function ensureDir(dirPath) {
+  try {
+    fs.mkdirSync(dirPath, { recursive: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function configureCleanPaths() {
+  ensureDir(USER_DATA_DIR);
+  ensureDir(TEMP_WORK_DIR);
+
+  try {
+    app.setPath('userData', USER_DATA_DIR);
+  } catch {}
+  try {
+    app.setPath('sessionData', path.join(USER_DATA_DIR, 'session'));
+  } catch {}
+  try {
+    app.setPath('crashDumps', path.join(TEMP_WORK_DIR, 'crashes'));
+  } catch {}
+  try {
+    app.setPath('logs', path.join(TEMP_WORK_DIR, 'logs'));
+  } catch {}
+  try {
+    app.setPath('cache', path.join(TEMP_WORK_DIR, 'cache'));
+  } catch {}
+
+  // Ensure neither Electron nor any child process writes files into the Desktop folder
+  try {
+    process.chdir(USER_DATA_DIR);
+  } catch {}
+}
+
+function cleanupOldTempUpdates() {
+  try {
+    if (fs.existsSync(TEMP_UPDATE_DIR)) {
+      fs.rmSync(TEMP_UPDATE_DIR, { recursive: true, force: true });
+    }
+  } catch {}
+}
+
+configureCleanPaths();
+
+// Disable hardware-cache noise if needed while keeping smooth rendering
+app.commandLine.appendSwitch('disk-cache-dir', path.join(TEMP_WORK_DIR, 'disk-cache'));
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -131,32 +186,49 @@ ipcMain.handle('ironspark:install-exe-update', async (event, downloadUrl) => {
     return { ok: true, mode: 'browser' };
   }
 
-  const exeDir = path.dirname(currentExe);
-  const tempNewExe = path.join(exeDir, `IronSpark-update-${Date.now()}.exe`);
-  const batPath = path.join(app.getPath('temp'), `ironspark-updater-${Date.now()}.cmd`);
+  // Stage update inside Windows %TEMP% — NEVER next to IronSpark.exe on the Desktop!
+  ensureDir(TEMP_UPDATE_DIR);
+  const stamp = Date.now();
+  const tempNewExe = path.join(TEMP_UPDATE_DIR, `IronSpark-update-${stamp}.exe`);
+  const batPath = path.join(TEMP_UPDATE_DIR, `ironspark-updater-${stamp}.cmd`);
 
   try {
     await downloadWithRedirects(targetUrl, tempNewExe, (pct) => {
       event.sender.send('ironspark:update-progress', pct);
     });
 
-    // Safe Windows self-replace script executed right after quitting
+    // Safe Windows self-replace script executed from %TEMP% right after quitting.
+    // Supports cross-drive copy fallback and cleans up all temporary files afterwards.
     const script = [
       '@echo off',
       'setlocal',
+      'set "SRC=' + tempNewExe + '"',
+      'set "DST=' + currentExe + '"',
+      'set "TMPDIR=' + TEMP_UPDATE_DIR + '"',
       'timeout /t 2 /nobreak >nul',
+      'set /a TRIES=0',
       ':retry',
-      `move /y "${tempNewExe}" "${currentExe}" >nul 2>&1`,
-      'if errorlevel 1 (',
-      '  timeout /t 1 /nobreak >nul',
-      '  goto retry',
+      'set /a TRIES+=1',
+      'move /y "%SRC%" "%DST%" >nul 2>&1',
+      'if not errorlevel 1 goto launch',
+      'copy /y "%SRC%" "%DST%" >nul 2>&1',
+      'if not errorlevel 1 (',
+      '  del /f /q "%SRC%" >nul 2>&1',
+      '  goto launch',
       ')',
-      `start "" "${currentExe}"`,
-      `del "%~f0"`,
+      'if %TRIES% GEQ 20 goto cleanup',
+      'timeout /t 1 /nobreak >nul',
+      'goto retry',
+      ':launch',
+      'start "" "%DST%"',
+      ':cleanup',
+      'timeout /t 1 /nobreak >nul',
+      '(goto) 2>nul & del /f /q "%~f0" >nul 2>&1 & rd /s /q "%TMPDIR%" >nul 2>&1',
     ].join('\r\n');
 
     fs.writeFileSync(batPath, script, 'utf8');
     const child = spawn('cmd.exe', ['/c', batPath], {
+      cwd: TEMP_UPDATE_DIR,
       detached: true,
       stdio: 'ignore',
       windowsHide: true,
@@ -169,15 +241,14 @@ ipcMain.handle('ironspark:install-exe-update', async (event, downloadUrl) => {
 
     return { ok: true, mode: 'restarting' };
   } catch (err) {
-    try {
-      if (fs.existsSync(tempNewExe)) fs.unlinkSync(tempNewExe);
-    } catch {}
+    cleanupOldTempUpdates();
     await shell.openExternal(GITHUB_RELEASES_URL);
     return { ok: false, mode: 'fallback', message: err.message || 'Update failed' };
   }
 });
 
 app.whenReady().then(() => {
+  cleanupOldTempUpdates();
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

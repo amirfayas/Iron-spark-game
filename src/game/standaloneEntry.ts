@@ -125,6 +125,7 @@ function mountStandalone(): void {
   function renderUI(hud: HUDState, force = false): void {
     const key = [
       hud.screen,
+      hud.viewMode,
       modal,
       shopTab,
       settingsTab,
@@ -166,8 +167,11 @@ function mountStandalone(): void {
     if (!force && key === lastRenderedKey) return;
     lastRenderedKey = key;
 
-    // TOP BAR
+    const isStationRoom = hud.screen === 'PLAYING' && hud.viewMode === 'station';
+
+    // TOP BAR (hidden inside full-screen dedicated exercise room!)
     topbar.innerHTML = '';
+    topbar.style.display = isStationRoom ? 'none' : 'flex';
     const brand = el('button', 'is-brand', 'IRON SPARK');
     brand.onclick = () => engine.returnToTitle();
     topbar.appendChild(brand);
@@ -277,7 +281,7 @@ function mountStandalone(): void {
       }
       bottom.appendChild(row);
       bottom.appendChild(
-        el('p', 'is-hint', 'Space / Click to Lift · A/D Sprint · 1-9, 0 Switch · F Flex · T Shirt · B Music · M Mute')
+        el('p', 'is-hint', 'Space / Click to Lift · A/D Sprint · 1-9, E, C, Q, H, 0 Switch · F Flex · T Shirt · B Music · M Mute')
       );
 
       wrap.append(header, bottom);
@@ -695,7 +699,7 @@ function mountStandalone(): void {
             el(
               'p',
               'is-summary',
-              'Controls: Space / Click Lift · 1–9, 0 Station · A / D Sprint · F Flex · T Shirt · W Water · R Rest · B Music · M Mute'
+              'Controls: Space / Click Lift · 1–9, E, C, Q, H, 0 Station · A / D Sprint · F Flex · T Shirt · W Water · R Rest · B Music · M Mute'
             )
           );
         } else if (settingsTab === 'profiles') {
@@ -893,9 +897,69 @@ function mountStandalone(): void {
       overlayHost.appendChild(backdrop);
     }
 
-    // BOTTOM DOCK (Muscle Group Filters + 10 Equipment Stations)
+    // FLOATING DEDICATED EXERCISE ROOM HUD (100% fullscreen canvas!)
+    if (isStationRoom && modal === 'none') {
+      const curEx = EXERCISES[hud.exercise];
+      const tl = el('div', 'is-st-tl');
+      const backBtn = el('button', 'is-btn', '← Gym');
+      backBtn.title = 'Back to Gym Hub (Esc)';
+      backBtn.onclick = () => engine.exitToGym();
+      const tag = el('div', 'is-st-tag');
+      const dot = el('span', 'is-st-dot');
+      dot.style.background = curEx.accentColor;
+      tag.append(dot, el('span', '', `${curEx.name.toUpperCase()} · ${curEx.targetLabel}`));
+      tl.append(backBtn, tag);
+
+      const tr = el('div', 'is-st-tr');
+      const st = el('div', 'is-st-stats');
+      st.append(
+        el('span', 'is-cash', `$${hud.cash}`),
+        el('span', '', `EN ${hud.energy}/${hud.maxEnergy}`),
+        el('span', 'is-pump', hud.megaPump ? 'MAX PUMP!' : `PUMP ${hud.pump}%`)
+      );
+      const mBtn = el('button', 'is-btn', hud.muted ? '🔇' : '🔊');
+      mBtn.onclick = () => engine.toggleMute();
+      const sBtn = el('button', 'is-btn', '⚙');
+      sBtn.onclick = () => {
+        settingsTab = 'controls';
+        setModal('settings');
+      };
+      tr.append(st, mBtn, sBtn);
+
+      const barWrap = el('div', 'is-st-bar-wrap');
+      const bar = el('div', 'is-st-bar');
+      const prev = el('button', 'is-btn', '◀');
+      prev.onclick = () => engine.cycleExercise(-1);
+      const minus = el('button', 'is-btn', '-');
+      minus.disabled = hud.weightLevel <= 1;
+      minus.onclick = () => engine.adjustWeight(-1);
+      const wLabel = el('span', 'is-weight', `${curEx.weights[hud.weightLevel - 1]} ${curEx.weightUnits}`);
+      const plus = el('button', 'is-btn', '+');
+      plus.disabled = hud.weightLevel >= 6;
+      plus.onclick = () => engine.adjustWeight(1);
+      const next = el('button', 'is-btn', '▶');
+      next.onclick = () => engine.cycleExercise(1);
+      const shirtBtn = el(
+        'button',
+        `is-btn ${hud.equipped.top === 'shirtless' ? 'is-red' : 'is-gold'}`,
+        hud.equipped.top === 'shirtless' ? 'Shirt On' : 'Shirt Off'
+      );
+      shirtBtn.onclick = () => engine.toggleShirt();
+      const flex = el('button', 'is-btn is-gold', 'Flex');
+      flex.onclick = () => engine.triggerFlex();
+      const water = el('button', 'is-btn is-blue', 'Water');
+      water.onclick = () => engine.sipWater();
+      const rest = el('button', 'is-btn', 'Rest');
+      rest.onclick = () => engine.restNextDay();
+      bar.append(prev, minus, wLabel, plus, next, shirtBtn, flex, water, rest);
+      barWrap.appendChild(bar);
+
+      overlayHost.append(tl, tr, barWrap);
+    }
+
+    // BOTTOM DOCK (Muscle Group Filters + 14 Equipment Stations — Hub mode only!)
     dock.innerHTML = '';
-    if (hud.screen === 'PLAYING') {
+    if (hud.screen === 'PLAYING' && !isStationRoom) {
       dock.style.display = 'flex';
       const filterRow = el('div', 'is-filter-row');
       MUSCLE_EXERCISE_GROUPS.forEach((grp) => {

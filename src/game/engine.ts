@@ -7,6 +7,7 @@ import {
   DEFAULT_SETTINGS,
   deleteProfile,
   EXERCISES,
+  EXERCISE_ORDER,
   generateDailyQuests,
   getActiveProfileId,
   getNextTier,
@@ -25,6 +26,7 @@ import {
   writeProfileSave,
   writeSave,
 } from './data';
+import { drawExerciseRoom } from './exerciseRooms';
 import { CoachMood, drawGymScene } from './gymScene';
 import { music, MusicMood } from './music';
 import {
@@ -74,6 +76,9 @@ export class IronSparkEngine {
   private activeProfileId: string | null = null;
   private hasSaveOnBoot = false;
   private screen: GameScreen = 'TITLE_MENU';
+  private viewMode: 'hub' | 'station' = 'hub';
+  private roomTransition = 0; // 0..1 snappy transition wipe/zoom
+  private resizeObserver: ResizeObserver | null = null;
 
   private exercise: ExerciseId = 'curls';
   private pump = 0;
@@ -84,13 +89,22 @@ export class IronSparkEngine {
   private restingTimer = 0;
   private lastFeedback = '';
 
-  // Character kinematics & juice
+  // Character kinematics & Engine v2 spring physics
   private posePhase = 0; // 0..1
+  private poseVel = 0; // spring-damper velocity for realistic inertia & bounce
   private poseDir = 1;
+  private repHoldTimer = 0; // brief peak contraction squeeze after hitting a rep
+  private hitstopTimer = 0; // crisp micro-freeze on heavy perfect impacts
   private poseOverride: 'flex' | 'celebrate' | 'exhausted' | null = null;
   private poseOverrideTimer = 0;
   private squashX = 1;
   private squashY = 1;
+  private squashVelX = 0;
+  private squashVelY = 0;
+  private camZoom = 1;
+  private camZoomVel = 0;
+  private camKickY = 0;
+  private camKickVel = 0;
   private screenShake = 0;
   private repFlash = 0;
   private coachCheer = 0;
@@ -108,6 +122,7 @@ export class IronSparkEngine {
   // Timing minigame state
   private meterPos = 0.08;
   private meterDir = 1;
+  private meterTrail: number[] = [];
   private ringScale = 1.85; // for abs rhythm ring
   private sprintSpeed = 0; // 0..1 for treadmill
   private lastSprintSide: 'L' | 'R' | null = null;
@@ -115,6 +130,8 @@ export class IronSparkEngine {
 
   // Effects
   private particles: Particle[] = [];
+  private shockwaves: { x: number; y: number; r: number; maxR: number; color: string; life: number; maxLife: number }[] = [];
+  private motes: { x: number; y: number; vx: number; vy: number; r: number; alpha: number; phase: number }[] = [];
   private popups: FloatingText[] = [];
   private nextPopupId = 1;
   private speech: SpeechBubble | null = null;
@@ -146,6 +163,24 @@ export class IronSparkEngine {
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('keydown', this.handleKeyDown);
     this.canvas.addEventListener('pointerdown', this.handleCanvasPointer);
+    if (typeof ResizeObserver !== 'undefined' && this.canvas.parentElement) {
+      this.resizeObserver = new ResizeObserver(() => this.resize());
+      this.resizeObserver.observe(this.canvas.parentElement);
+    }
+
+    // Seed lightweight ambient studio dust motes
+    this.motes = [];
+    for (let i = 0; i < 18; i++) {
+      this.motes.push({
+        x: Math.random() * this.w,
+        y: Math.random() * this.h * 0.85,
+        vx: (Math.random() - 0.5) * 14,
+        vy: -4 - Math.random() * 10,
+        r: 1.2 + Math.random() * 2.2,
+        alpha: 0.14 + Math.random() * 0.24,
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
 
     // Ensure Day 1 baseline snapshot exists after first render tick
     this.emitHud();
@@ -159,6 +194,8 @@ export class IronSparkEngine {
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('keydown', this.handleKeyDown);
     this.canvas.removeEventListener('pointerdown', this.handleCanvasPointer);
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
   }
 
   private handleResize = (): void => {
@@ -188,6 +225,7 @@ export class IronSparkEngine {
     this.save = createInitialSave();
     this.hasSaveOnBoot = true;
     this.screen = 'PLAYING';
+    this.viewMode = 'hub';
     this.exercise = 'curls';
     this.pump = 0;
     this.megaPump = false;
@@ -208,6 +246,7 @@ export class IronSparkEngine {
     music.ensureStarted();
     sound.click();
     this.screen = 'PLAYING';
+    this.viewMode = 'hub';
     this.stageShow = null;
     if (this.save.snapshots.length === 0) {
       const ov = getOverallScore(this.save.muscles);
@@ -215,13 +254,14 @@ export class IronSparkEngine {
       this.captureStageSnapshot(st.index, st.name, st.color);
     }
     this.lastPhysiqueStageIdx = getPhysiqueStageInfo(getOverallScore(this.save.muscles)).current.index;
-    this.say('Back to the iron! Let’s grow!', 'hype', 2.4);
+    this.say('Pick a station to enter its room!', 'hype', 2.4);
     this.emitHud();
   }
 
   returnToTitle(): void {
     sound.click();
     this.screen = 'TITLE_MENU';
+    this.viewMode = 'hub';
     this.stageShow = null;
     this.emitHud();
   }
@@ -415,16 +455,54 @@ export class IronSparkEngine {
     sound.unlock();
     sound.stationSwitch(id);
     this.exercise = id;
+    this.viewMode = 'station';
+    this.roomTransition = 1;
     this.posePhase = 0;
+    this.poseVel = 0;
     this.poseDir = 1;
+    this.repHoldTimer = 0;
+    this.hitstopTimer = 0;
+    this.camZoom = 0.965;
+    this.camZoomVel = 0.28;
+    this.camKickY = 0;
+    this.camKickVel = 0;
     this.meterPos = 0.1;
     this.meterDir = 1;
+    this.meterTrail = [];
+    this.shockwaves = [];
     this.ringScale = 1.85;
     this.sprintSpeed = 0.18;
     this.lastSprintSide = null;
     this.poseOverride = null;
     this.lastFeedback = EXERCISES[id].mechanicHint;
+    this.say(`${EXERCISES[id].shortName.toUpperCase()} — LET'S GO!`, 'hype', 1.6);
     this.emitHud();
+  }
+
+  exitToGym(): void {
+    if (this.screen !== 'PLAYING') return;
+    sound.unlock();
+    sound.click();
+    this.viewMode = 'hub';
+    this.roomTransition = 0.85;
+    this.repHoldTimer = 0;
+    this.hitstopTimer = 0;
+    this.meterTrail = [];
+    this.shockwaves = [];
+    this.camZoom = 1.03;
+    this.camZoomVel = -0.22;
+    this.poseOverride = null;
+    this.emitHud();
+  }
+
+  cycleExercise(dir: -1 | 1): void {
+    const idx = EXERCISE_ORDER.indexOf(this.exercise);
+    const nextIdx = (idx + dir + EXERCISE_ORDER.length) % EXERCISE_ORDER.length;
+    this.selectExercise(EXERCISE_ORDER[nextIdx]);
+  }
+
+  forceResize(): void {
+    this.resize();
   }
 
   adjustWeight(delta: number): void {
@@ -453,8 +531,11 @@ export class IronSparkEngine {
     this.poseOverrideTimer = 1.25;
     this.moodOverride = 'confident';
     this.moodTimer = 1.25;
-    this.squashX = 1.12;
-    this.squashY = 0.92;
+    this.squashX = 1.13;
+    this.squashY = 0.9;
+    this.squashVelX = 1.4;
+    this.squashVelY = -1.2;
+    this.camZoomVel += 0.22;
     this.spawnBurst(this.w / 2, this.getFloorY() - 140, '#FFE066', 10, 'spark');
     this.say(pick(QUOTES.flex), 'hype', 2.0);
     if (this.screen === 'PLAYING') {
@@ -717,7 +798,7 @@ export class IronSparkEngine {
       return;
     }
 
-    // Evaluate timing accuracy!
+    // Evaluate timing accuracy with smooth kinetic impulse + peak contraction hold (no teleport!)
     let quality: 'perfect' | 'good' | 'miss' = 'miss';
     if (this.exercise === 'abs' || this.exercise === 'hanging_raise') {
       const dist = Math.abs(this.ringScale - 1.0);
@@ -728,7 +809,8 @@ export class IronSparkEngine {
       else if (dist < gTol) quality = 'good';
       else quality = 'miss';
       this.ringScale = 1.92;
-      this.posePhase = 1;
+      this.poseVel = quality === 'miss' ? 3.5 : 10.5;
+      this.repHoldTimer = quality === 'perfect' ? 0.22 : quality === 'good' ? 0.12 : 0;
     } else {
       const zone = this.getSweetSpot();
       if (this.meterPos >= zone.start && this.meterPos <= zone.end) {
@@ -738,7 +820,8 @@ export class IronSparkEngine {
       } else {
         quality = 'miss';
       }
-      this.posePhase = quality === 'miss' ? 0.3 : 1;
+      this.poseVel = quality === 'perfect' ? 9.5 : quality === 'good' ? 6.5 : -2.5;
+      this.repHoldTimer = quality === 'perfect' ? 0.18 : quality === 'good' ? 0.09 : 0;
       this.poseDir = -1;
     }
 
@@ -787,7 +870,9 @@ export class IronSparkEngine {
     const megaMult = this.megaPump ? 2.0 : 1;
     const rackMult = this.save.gymUpgrades.includes('gym_rack') ? 1.2 : 1;
     const beltMult =
-      (this.exercise === 'squat' || this.exercise === 'bench') &&
+      (this.exercise === 'squat' ||
+        this.exercise === 'bench' ||
+        this.exercise === 'ohp') &&
       this.save.equipped.accessories.includes('lifting_belt')
         ? 1.1
         : 1;
@@ -811,6 +896,9 @@ export class IronSparkEngine {
       this.screenShake = Math.max(this.screenShake, 8);
       this.squashX = 1.16;
       this.squashY = 0.86;
+      this.squashVelX = 1.5;
+      this.squashVelY = -1.4;
+      this.camKickVel += 52;
       this.moodOverride = 'strain';
       this.moodTimer = 0.65;
       this.coachMood = 'wobble';
@@ -835,12 +923,24 @@ export class IronSparkEngine {
     if (
       (this.exercise === 'squat' ||
         this.exercise === 'bench' ||
+        this.exercise === 'db_bench' ||
+        this.exercise === 'ohp' ||
         this.exercise === 'leg_press' ||
+        this.exercise === 'calf_raise' ||
         this.exercise === 'lat_pulldown') &&
       weightLevel >= 2
     ) {
       this.spawnBurst(cx, this.getFloorY() - 24, '#F1F5F9', 3 + weightLevel, 'dust');
     }
+
+    const isHeavyCompound =
+      this.exercise === 'squat' ||
+      this.exercise === 'bench' ||
+      this.exercise === 'db_bench' ||
+      this.exercise === 'ohp' ||
+      this.exercise === 'leg_press' ||
+      this.exercise === 'calf_raise' ||
+      this.exercise === 'lat_pulldown';
 
     if (quality === 'perfect') {
       this.save.perfectReps += 1;
@@ -863,7 +963,12 @@ export class IronSparkEngine {
         this.coachCalloutTimer = 1.5;
         this.spawnBurst(Math.min(this.w - 64, this.w * 0.81), this.getFloorY() - 95, '#FFE066', 6, 'spark');
       }
-      this.screenShake = Math.max(this.screenShake, 5 + weightLevel * 1.4);
+      this.screenShake = Math.max(this.screenShake, 4.5 + weightLevel * 1.45);
+      // Impact hitstop, camera punch, floor recoil & shockwave on heavy Perfect lifts!
+      this.hitstopTimer = isHeavyCompound ? 0.032 + weightLevel * 0.004 : 0.022;
+      this.camZoomVel += isHeavyCompound ? 0.42 : 0.24;
+      this.camKickVel += isHeavyCompound ? 82 + weightLevel * 14 : 40;
+      this.spawnShockwave(cx, this.getFloorY() + 8, isHeavyCompound ? 128 + weightLevel * 16 : 92, '#FFE066');
     } else {
       this.combo = Math.max(1, this.combo);
       sound.goodRep();
@@ -874,7 +979,9 @@ export class IronSparkEngine {
       }
       this.coachMood = isTiredNow ? 'tired' : weightLevel >= 5 ? 'heavy' : 'cheer';
       this.coachCheer = Math.max(this.coachCheer, 0.45);
-      this.screenShake = Math.max(this.screenShake, 3);
+      this.screenShake = Math.max(this.screenShake, 2.8);
+      this.camZoomVel += 0.14;
+      this.camKickVel += 34;
     }
 
     const diff = this.save.settings?.difficulty ?? 'normal';
@@ -977,6 +1084,9 @@ export class IronSparkEngine {
       this.megaPumpTimer = 9.0;
       sound.megaPump();
       this.screenShake = 12;
+      this.hitstopTimer = 0.055;
+      this.camZoomVel += 0.68;
+      this.spawnShockwave(this.w / 2, this.getFloorY() + 8, 220, '#F7B801');
       this.spawnBurst(this.w / 2, this.getFloorY() - 150, '#FFE066', 24, 'spark');
       this.addPopup(this.w / 2, this.getFloorY() - 245, 'MEGA PUMP!! 2x GAINS', '#F24E3E', 1.5, true);
       this.say(pick(QUOTES.megaPump), 'hype', 2.4);
@@ -1124,20 +1234,34 @@ export class IronSparkEngine {
     const diff = this.save.settings?.difficulty ?? 'normal';
     const diffBonus = diff === 'easy' ? 0.075 : diff === 'hard' ? -0.045 : 0;
     const width = Math.max(0.095, Math.min(0.34, 0.24 - (wl - 1) * 0.017 + diffBonus));
-    if (this.exercise === 'squat' || this.exercise === 'leg_press') {
+    if (this.exercise === 'squat' || this.exercise === 'leg_press' || this.exercise === 'leg_ext') {
       return { start: 0.72 - width * 0.5, end: 0.72 + width * 0.5 };
     }
-    if (this.exercise === 'bench' || this.exercise === 'lat_pulldown') {
+    if (
+      this.exercise === 'bench' ||
+      this.exercise === 'db_bench' ||
+      this.exercise === 'ohp' ||
+      this.exercise === 'lat_pulldown'
+    ) {
       return { start: 0.48 - width * 0.5, end: 0.48 + width * 0.5 };
     }
-    if (this.exercise === 'pec_fly' || this.exercise === 'cable_push') {
+    if (this.exercise === 'pec_fly' || this.exercise === 'cable_push' || this.exercise === 'calf_raise') {
       return { start: 0.68 - width * 0.5, end: 0.68 + width * 0.5 };
     }
     return { start: 0.6 - width * 0.5, end: 0.6 + width * 0.5 };
   }
 
   private getFloorY(): number {
-    return Math.round(this.h * 0.8);
+    if (this.screen === 'PLAYING' && this.viewMode === 'station') {
+      if (this.exercise === 'ohp' || this.exercise === 'lat_pulldown' || this.exercise === 'hanging_raise' || this.exercise === 'cable_push') {
+        return Math.round(this.h * 0.855);
+      }
+      if (this.exercise === 'bench' || this.exercise === 'db_bench' || this.exercise === 'abs') {
+        return Math.round(this.h * 0.78);
+      }
+      return Math.round(this.h * 0.83);
+    }
+    return Math.round(this.h * 0.81);
   }
 
   private say(text: string, tone: SpeechBubble['tone'] = 'normal', duration = 2.0): void {
@@ -1161,22 +1285,39 @@ export class IronSparkEngine {
     });
   }
 
+  private spawnShockwave(x: number, y: number, maxR: number, color: string): void {
+    this.shockwaves.push({
+      x,
+      y,
+      r: 18,
+      maxR,
+      color,
+      life: 0.42,
+      maxLife: 0.42,
+    });
+  }
+
   private spawnBurst(x: number, y: number, color: string, count: number, kind: Particle['kind']): void {
     for (let i = 0; i < count; i++) {
-      const ang = -Math.PI + Math.random() * Math.PI * 2;
-      const spd = kind === 'sweat' ? 90 + Math.random() * 140 : 100 + Math.random() * 190;
+      const ang = kind === 'dust' ? -Math.PI + Math.random() * Math.PI : -Math.PI + Math.random() * Math.PI * 2;
+      const spd =
+        kind === 'sweat'
+          ? 100 + Math.random() * 145
+          : kind === 'dust'
+          ? 45 + Math.random() * 110
+          : 120 + Math.random() * 210;
       this.particles.push({
         x,
         y,
         vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd - (kind === 'sweat' ? 90 : 40),
-        size: kind === 'sweat' ? 5 + Math.random() * 4 : 6 + Math.random() * 6,
+        vy: Math.sin(ang) * spd - (kind === 'sweat' ? 95 : kind === 'dust' ? 28 : 40),
+        size: kind === 'sweat' ? 4.5 + Math.random() * 3.5 : kind === 'dust' ? 7 + Math.random() * 8 : 5 + Math.random() * 6,
         color,
-        life: 0.55 + Math.random() * 0.35,
-        maxLife: 0.9,
+        life: kind === 'dust' ? 0.68 + Math.random() * 0.4 : 0.48 + Math.random() * 0.32,
+        maxLife: kind === 'dust' ? 1.08 : 0.8,
         kind,
         rotation: Math.random() * Math.PI,
-        vRot: (Math.random() - 0.5) * 8,
+        vRot: (Math.random() - 0.5) * 9,
       });
     }
   }
@@ -1210,6 +1351,8 @@ export class IronSparkEngine {
       if (this.screen === 'TITLE_MENU') {
         if (this.hasSaveOnBoot) this.continueGame();
         else this.startNewGame();
+      } else if (this.screen === 'PLAYING' && this.viewMode === 'hub') {
+        this.selectExercise(this.exercise);
       } else {
         this.triggerAction();
       }
@@ -1218,19 +1361,31 @@ export class IronSparkEngine {
 
     if (this.screen !== 'PLAYING') return;
 
+    if (e.code === 'Escape' && this.viewMode === 'station') {
+      e.preventDefault();
+      this.exitToGym();
+      return;
+    }
+
     if (e.code === 'KeyA' || e.code === 'ArrowLeft') {
-      if (this.exercise === 'treadmill') this.triggerAction('L');
+      if (this.viewMode === 'station' && this.exercise === 'treadmill') this.triggerAction('L');
+      else if (this.viewMode === 'station' && e.code === 'ArrowLeft') this.cycleExercise(-1);
     } else if (e.code === 'KeyD' || e.code === 'ArrowRight') {
-      if (this.exercise === 'treadmill') this.triggerAction('R');
+      if (this.viewMode === 'station' && this.exercise === 'treadmill') this.triggerAction('R');
+      else if (this.viewMode === 'station' && e.code === 'ArrowRight') this.cycleExercise(1);
     } else if (e.key === '1') this.selectExercise('curls');
     else if (e.key === '2') this.selectExercise('cable_push');
     else if (e.key === '3') this.selectExercise('bench');
-    else if (e.key === '4') this.selectExercise('pec_fly');
-    else if (e.key === '5') this.selectExercise('lat_pulldown');
-    else if (e.key === '6') this.selectExercise('squat');
-    else if (e.key === '7') this.selectExercise('leg_press');
-    else if (e.key === '8') this.selectExercise('abs');
-    else if (e.key === '9') this.selectExercise('hanging_raise');
+    else if (e.key === '4') this.selectExercise('db_bench');
+    else if (e.key === '5') this.selectExercise('pec_fly');
+    else if (e.key === '6') this.selectExercise('ohp');
+    else if (e.key === '7') this.selectExercise('lat_pulldown');
+    else if (e.key === '8') this.selectExercise('squat');
+    else if (e.key === '9') this.selectExercise('leg_press');
+    else if (e.code === 'KeyE') this.selectExercise('leg_ext');
+    else if (e.code === 'KeyC') this.selectExercise('calf_raise');
+    else if (e.code === 'KeyQ') this.selectExercise('abs');
+    else if (e.code === 'KeyH') this.selectExercise('hanging_raise');
     else if (e.key === '0') this.selectExercise('treadmill');
     else if (e.code === 'KeyF') this.triggerFlex();
     else if (e.code === 'KeyT') this.toggleShirt();
@@ -1252,8 +1407,7 @@ export class IronSparkEngine {
     const rect = this.canvas.getBoundingClientRect();
     const px = e.clientX - rect.left;
     const py = e.clientY - rect.top;
-    // Allow clicking coach on right to hype flex!
-    if (px > this.w * 0.72 && py > this.getFloorY() - 140) {
+    if (this.viewMode === 'hub') {
       this.triggerFlex();
       return;
     }
@@ -1274,6 +1428,7 @@ export class IronSparkEngine {
     const stageInfo = getPhysiqueStageInfo(overall);
     return {
       screen: this.screen,
+      viewMode: this.viewMode,
       day: this.save.day,
       cash: Math.floor(this.save.cash),
       energy: Math.round(this.save.energy),
@@ -1374,11 +1529,33 @@ export class IronSparkEngine {
       this.blinkAmount = Math.max(0, this.blinkAmount - dt * 8);
     }
 
-    // Spring squash & stretch back to (1, 1)
-    this.squashX += (1 - this.squashX) * Math.min(1, dt * 12);
-    this.squashY += (1 - this.squashY) * Math.min(1, dt * 12);
+    // Brief hitstop micro-freeze makes heavy iron lockouts feel MASSIVE!
+    if (this.hitstopTimer > 0) {
+      this.hitstopTimer = Math.max(0, this.hitstopTimer - dt);
+      this.screenShake = Math.max(0, this.screenShake - dt * 18);
+      return;
+    }
+
+    // Critically damped spring-damper Squash & Stretch (natural elastic weight!)
+    const sqK = 210;
+    const sqD = 16;
+    this.squashVelX += ((1 - this.squashX) * sqK - this.squashVelX * sqD) * dt;
+    this.squashVelY += ((1 - this.squashY) * sqK - this.squashVelY * sqD) * dt;
+    this.squashX = clamp(this.squashX + this.squashVelX * dt, 0.82, 1.24);
+    this.squashY = clamp(this.squashY + this.squashVelY * dt, 0.82, 1.24);
+
+    // Dynamic camera zoom breathing & heavy vertical floor-thump recoil
+    const targetZoom = this.megaPump ? 1.028 + Math.sin(this.time * 4.2) * 0.008 : 1.0;
+    this.camZoomVel += ((targetZoom - this.camZoom) * 140 - this.camZoomVel * 14) * dt;
+    this.camZoom = clamp(this.camZoom + this.camZoomVel * dt, 0.96, 1.09);
+
+    this.camKickVel += (-this.camKickY * 220 - this.camKickVel * 18) * dt;
+    this.camKickY = clamp(this.camKickY + this.camKickVel * dt, -14, 18);
+
     this.screenShake = Math.max(0, this.screenShake - dt * 36);
+    this.roomTransition = Math.max(0, this.roomTransition - dt * 3.2);
     this.repFlash = Math.max(0, this.repFlash - dt * 3.8);
+    this.repHoldTimer = Math.max(0, this.repHoldTimer - dt);
     this.muscleGlowIntensity = Math.max(0, this.muscleGlowIntensity - dt * 1.45);
     this.coachCheer = Math.max(0, this.coachCheer - dt * 0.9);
     if (this.coachCalloutTimer > 0) {
@@ -1447,12 +1624,19 @@ export class IronSparkEngine {
         this.posePhase = (this.posePhase + dt * (1.2 + this.sprintSpeed * 3.8)) % 1;
       } else if (this.exercise === 'abs' || this.exercise === 'hanging_raise') {
         this.ringScale -= dt * (0.95 + (wl - 1) * 0.11) * speedBoost;
-        this.posePhase = Math.max(0, this.posePhase - dt * 2.8);
+        if (this.repHoldTimer > 0) {
+          this.posePhase += (1 - this.posePhase) * Math.min(1, dt * 18);
+        } else {
+          this.poseVel += (0 - this.posePhase) * 24 * dt - this.poseVel * 7.2 * dt;
+          this.posePhase = clamp(this.posePhase + this.poseVel * dt, 0, 1);
+        }
         if (this.ringScale <= 0.48) {
           this.ringScale = 1.9;
         }
       } else {
-        this.meterPos += this.meterDir * dt * baseSpeed;
+        // Subtle natural deceleration around turnaround peaks (feels rhythmic & organic!)
+        const edgeSlow = 0.72 + 0.36 * Math.sin(this.meterPos * Math.PI);
+        this.meterPos += this.meterDir * dt * baseSpeed * edgeSlow;
         if (this.meterPos >= 1) {
           this.meterPos = 1;
           this.meterDir = -1;
@@ -1460,13 +1644,25 @@ export class IronSparkEngine {
           this.meterPos = 0;
           this.meterDir = 1;
         }
-        // Smooth asymmetric eccentric/concentric curve (heavy controlled lower, snappy lift!)
+        this.meterTrail.push(this.meterPos);
+        if (this.meterTrail.length > 7) this.meterTrail.shift();
+
+        // True asymmetric concentric/eccentric spring-damper physics with brief peak hold!
         const rawTarget =
-          this.exercise === 'bench' || this.exercise === 'lat_pulldown'
+          this.repHoldTimer > 0
+            ? 1.0
+            : this.exercise === 'bench' ||
+              this.exercise === 'db_bench' ||
+              this.exercise === 'ohp' ||
+              this.exercise === 'lat_pulldown'
             ? 1 - this.meterPos
             : this.meterPos;
-        const speedMult = rawTarget > this.posePhase ? 12 : 7.5;
-        this.posePhase += (rawTarget - this.posePhase) * Math.min(1, dt * speedMult);
+        const massDrag = 1.0 - ((wl - 1) / 5) * 0.38;
+        const stiffness = (rawTarget > this.posePhase ? 148 : 78) * massDrag;
+        const damping = (rawTarget > this.posePhase ? 15.5 : 13.5) * Math.sqrt(massDrag);
+        const accel = (rawTarget - this.posePhase) * stiffness - this.poseVel * damping;
+        this.poseVel += accel * Math.min(0.05, dt);
+        this.posePhase = clamp(this.posePhase + this.poseVel * Math.min(0.05, dt), 0, 1);
       }
     }
 
@@ -1518,7 +1714,8 @@ export class IronSparkEngine {
       }
     }
 
-    // Particles & floating texts
+    // Particles (floor-aware sweat, air-drag chalk dust, velocity sparks!)
+    const floorBound = this.getFloorY() + 14;
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.life -= dt;
@@ -1529,8 +1726,46 @@ export class IronSparkEngine {
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.rotation += p.vRot * dt;
-      if (p.kind === 'sweat') p.vy += 420 * dt;
-      else if (p.kind === 'confetti') p.vx += Math.sin(this.time * 6 + i) * 40 * dt;
+      if (p.kind === 'sweat') {
+        p.vy += 490 * dt;
+        if (p.y >= floorBound && p.vy > 0) {
+          p.y = floorBound;
+          p.vy *= -0.28;
+          p.vx *= 0.55;
+        }
+      } else if (p.kind === 'dust') {
+        p.vx *= 0.93;
+        p.vy = p.vy * 0.94 - 16 * dt;
+      } else if (p.kind === 'spark') {
+        p.vx *= 0.95;
+        p.vy += 120 * dt;
+      } else if (p.kind === 'confetti') {
+        p.vx += Math.sin(this.time * 6 + i) * 40 * dt;
+      }
+    }
+
+    // Expanding ground impact shockwaves
+    for (let i = this.shockwaves.length - 1; i >= 0; i--) {
+      const sw = this.shockwaves[i];
+      sw.life -= dt;
+      if (sw.life <= 0) {
+        this.shockwaves.splice(i, 1);
+        continue;
+      }
+      const t = 1 - sw.life / sw.maxLife;
+      sw.r = 18 + (sw.maxR - 18) * (1 - Math.pow(1 - t, 3));
+    }
+
+    // Soft floating studio dust motes
+    for (const m of this.motes) {
+      m.x += (m.vx + Math.sin(this.time * 0.7 + m.phase) * 8) * dt;
+      m.y += m.vy * dt;
+      if (m.y < -8) {
+        m.y = this.h * 0.84;
+        m.x = Math.random() * this.w;
+      }
+      if (m.x < -8) m.x = this.w + 8;
+      if (m.x > this.w + 8) m.x = -8;
     }
 
     for (let i = this.popups.length - 1; i >= 0; i--) {
@@ -1565,11 +1800,14 @@ export class IronSparkEngine {
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
 
-    // Camera micro-shake on heavy reps (respects Settings -> Screen Shake!)
+    // Camera micro-shake, vertical recoil thump & smooth spring zoom punch!
     const shakeOn = this.save.settings?.screenShake ?? true;
     const sx = shakeOn && this.screenShake > 0 ? (Math.random() - 0.5) * this.screenShake : 0;
-    const sy = shakeOn && this.screenShake > 0 ? (Math.random() - 0.5) * this.screenShake : 0;
-    ctx.translate(sx, sy);
+    const sy = (shakeOn && this.screenShake > 0 ? (Math.random() - 0.5) * this.screenShake : 0) + (shakeOn ? this.camKickY : 0);
+    const cz = shakeOn ? this.camZoom : 1;
+    ctx.translate(this.w / 2 + sx, this.h / 2 + sy);
+    ctx.scale(cz, cz);
+    ctx.translate(-this.w / 2, -this.h / 2);
 
     const floorY = this.getFloorY();
     const overall = getOverallScore(this.save.muscles);
@@ -1577,28 +1815,49 @@ export class IronSparkEngine {
 
     const energyRatio = this.save.energy / this.save.maxEnergy;
     const wl = this.save.weights[this.exercise];
-    drawGymScene(ctx, {
-      w: this.w,
-      h: this.h,
-      time: this.time,
-      floorY,
-      tier: tier.tier,
-      day: this.save.day,
-      overall,
-      combo: this.combo,
-      megaPump: this.megaPump,
-      gymUpgrades: this.save.gymUpgrades,
-      coachCheer: this.coachCheer,
-      coachMood: this.coachMood,
-      coachCallout: this.coachCallout,
-      energyRatio,
-      exercise: this.exercise,
-      weightLevel: wl,
-      stageShow: this.stageShow,
-    });
+    const inStation = this.screen === 'PLAYING' && this.viewMode === 'station';
+
+    if (inStation) {
+      drawExerciseRoom(ctx, {
+        w: this.w,
+        h: this.h,
+        time: this.time,
+        floorY,
+        exercise: this.exercise,
+        weightLevel: wl,
+        pump: this.pump,
+        megaPump: this.megaPump,
+        repFlash: this.repFlash,
+        sprintSpeed: this.sprintSpeed,
+        combo: this.combo,
+        hasLights: this.save.gymUpgrades.includes('gym_lights'),
+        hasMirrors: this.save.gymUpgrades.includes('gym_mirrors'),
+        profileName: this.save.name || 'Athlete',
+      });
+    } else {
+      drawGymScene(ctx, {
+        w: this.w,
+        h: this.h,
+        time: this.time,
+        floorY,
+        tier: tier.tier,
+        day: this.save.day,
+        overall,
+        combo: this.combo,
+        megaPump: this.megaPump,
+        gymUpgrades: this.save.gymUpgrades,
+        coachCheer: this.coachCheer,
+        coachMood: this.coachMood,
+        coachCallout: this.coachCallout,
+        energyRatio,
+        exercise: this.exercise,
+        weightLevel: wl,
+        stageShow: this.stageShow,
+      });
+    }
 
     // Determine character pose & mood
-    let pose: CharacterRenderState['pose'] = this.exercise;
+    let pose: CharacterRenderState['pose'] = inStation ? this.exercise : 'idle';
     if (this.screen === 'TITLE_MENU') pose = tier.tier >= 3 ? 'flex' : 'idle';
     else if (this.stageShow) {
       pose = this.stageShow.phase === 'RESULT' ? (this.stageShow.won ? 'celebrate' : 'exhausted') : 'stage_pose';
@@ -1616,7 +1875,22 @@ export class IronSparkEngine {
     else if (tier.tier >= 4) mood = 'confident';
 
     const weightRatio = (wl - 1) / 5;
-    const charScale = clamp(Math.min(this.w / 1050, this.h / 590), 0.78, 1.24);
+    const zoomPunch = this.roomTransition > 0 ? 1 - this.roomTransition * 0.08 : 1;
+    const isTallStation =
+      this.exercise === 'ohp' ||
+      this.exercise === 'lat_pulldown' ||
+      this.exercise === 'hanging_raise' ||
+      this.exercise === 'cable_push' ||
+      this.exercise === 'squat';
+    const isLowStation = this.exercise === 'bench' || this.exercise === 'db_bench' || this.exercise === 'abs';
+    const baseScale = inStation
+      ? isLowStation
+        ? clamp(Math.min(this.w / 560, this.h / 350), 0.96, 1.82)
+        : isTallStation
+        ? clamp(Math.min(this.w / 620, this.h / 455), 0.92, 1.56)
+        : clamp(Math.min(this.w / 580, this.h / 400), 0.96, 1.68)
+      : clamp(Math.min(this.w / 900, this.h / 520), 0.86, 1.38);
+    const charScale = baseScale * zoomPunch;
 
     const charState: CharacterRenderState = {
       time: this.time,
@@ -1631,7 +1905,7 @@ export class IronSparkEngine {
       megaPump: this.megaPump,
       sweat: clamp(1 - energyRatio + (this.pump / 100) * 0.5, 0, 1),
       weightRatio,
-      shakeAmount: this.screen === 'PLAYING' && this.exercise !== 'treadmill' && energyRatio < 0.35 ? 0.55 : wl >= 5 && this.posePhase > 0.6 ? 0.4 : 0,
+      shakeAmount: inStation && this.exercise !== 'treadmill' && energyRatio < 0.35 ? 0.55 : inStation && wl >= 5 && this.posePhase > 0.6 ? 0.4 : 0,
       squashX: this.squashX,
       squashY: this.squashY,
       blinkAmount: this.blinkAmount,
@@ -1645,26 +1919,74 @@ export class IronSparkEngine {
           : undefined,
     };
 
-    drawCharacter(ctx, this.w / 2, floorY + 18, charScale, charState);
+    drawCharacter(ctx, this.w / 2, floorY + (inStation ? 10 : 18), charScale, charState);
 
-    // Draw interactive timing meter & live Body Growth gauge right in the active gym viewport!
+    // Draw interactive timing meter & live Body Growth gauge
     if (this.screen === 'PLAYING') {
-      this.drawExerciseMeter(ctx, floorY, charScale);
-      this.drawPhysiqueProgressBadge(ctx, overall);
+      if (inStation) {
+        this.drawExerciseMeter(ctx, floorY, charScale);
+      } else {
+        this.drawPhysiqueProgressBadge(ctx, overall);
+      }
     } else if (this.screen === 'STAGE_SHOW' && this.stageShow?.phase === 'POSE_CUE') {
       this.drawStageCueMeter(ctx, floorY, this.stageShow);
     }
 
     // Speech bubble above hero
     if (this.speech) {
-      this.drawSpeechBubble(ctx, this.w / 2, floorY - 342 * charScale, this.speech);
+      const bubbleY = Math.max(82, floorY - 310 * charScale);
+      this.drawSpeechBubble(ctx, this.w / 2, bubbleY, this.speech);
+    }
+
+    // Ambient floating chalk/dust motes drifting through studio beams
+    ctx.save();
+    for (const m of this.motes) {
+      ctx.globalAlpha = m.alpha * (0.65 + 0.35 * Math.sin(this.time * 1.6 + m.phase));
+      ctx.fillStyle = this.megaPump ? '#FFE066' : '#FFF7E0';
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Expanding ground shockwaves on heavy Perfect reps!
+    for (const sw of this.shockwaves) {
+      const a = Math.max(0, sw.life / sw.maxLife);
+      ctx.save();
+      ctx.globalAlpha = a * 0.72;
+      ctx.strokeStyle = sw.color;
+      ctx.lineWidth = 4.5 * a + 1;
+      ctx.beginPath();
+      ctx.ellipse(sw.x, sw.y, sw.r, sw.r * 0.16, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
     }
 
     // Particles
     this.drawParticles(ctx);
 
+    // Subtle cinematic edge vignette focusing attention cleanly on athlete & machine
+    const vig = ctx.createRadialGradient(
+      this.w / 2,
+      this.h * 0.52,
+      Math.min(this.w, this.h) * 0.36,
+      this.w / 2,
+      this.h * 0.52,
+      Math.max(this.w, this.h) * 0.74
+    );
+    vig.addColorStop(0, 'rgba(10, 14, 24, 0)');
+    vig.addColorStop(1, this.megaPump ? 'rgba(66, 32, 6, 0.24)' : 'rgba(10, 14, 24, 0.22)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(-20, -20, this.w + 40, this.h + 40);
+
     // Floating comic popups
     this.drawPopups(ctx);
+
+    // Crisp comic flash transition when entering/switching rooms
+    if (this.roomTransition > 0.02) {
+      ctx.fillStyle = `rgba(255, 250, 232, ${this.roomTransition * 0.55})`;
+      ctx.fillRect(-10, -10, this.w + 20, this.h + 20);
+    }
 
     ctx.restore();
   }
@@ -1678,14 +2000,24 @@ export class IronSparkEngine {
       ctx.save();
       ctx.translate(cx, ry);
 
+      const inSweet = Math.abs(this.ringScale - 1.0) < 0.21;
+
+      // Outer alignment halo glow when inside sweet window!
+      if (inSweet) {
+        ctx.fillStyle = 'rgba(22, 181, 163, 0.26)';
+        ctx.beginPath();
+        ctx.arc(0, 0, 52 + Math.sin(this.time * 24) * 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
       // Outer backing disk
-      ctx.fillStyle = 'rgba(255,253,245,0.68)';
+      ctx.fillStyle = inSweet ? 'rgba(232, 255, 250, 0.92)' : 'rgba(255,253,245,0.72)';
       ctx.beginPath();
       ctx.arc(0, 0, 44, 0, Math.PI * 2);
       ctx.fill();
 
       // Target gold ring
-      ctx.strokeStyle = '#E5A100';
+      ctx.strokeStyle = inSweet ? '#16B5A3' : '#E5A100';
       ctx.lineWidth = 10;
       ctx.beginPath();
       ctx.arc(0, 0, 36, 0, Math.PI * 2);
@@ -1698,9 +2030,8 @@ export class IronSparkEngine {
       ctx.stroke();
 
       // Shrinking timing ring!
-      const inSweet = Math.abs(this.ringScale - 1.0) < 0.21;
-      ctx.strokeStyle = inSweet ? '#16B5A3' : '#F24E3E';
-      ctx.lineWidth = 6;
+      ctx.strokeStyle = inSweet ? '#FFE066' : '#F24E3E';
+      ctx.lineWidth = inSweet ? 7 : 6;
       ctx.beginPath();
       ctx.arc(0, 0, 36 * this.ringScale, 0, Math.PI * 2);
       ctx.stroke();
@@ -1708,7 +2039,7 @@ export class IronSparkEngine {
       ctx.fillStyle = INK;
       ctx.font = '800 13px "Barlow Condensed", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('TAP!', 0, 5);
+      ctx.fillText(inSweet ? 'NOW!' : 'TAP!', 0, 5);
       ctx.restore();
       return;
     }
@@ -1748,11 +2079,12 @@ export class IronSparkEngine {
       return;
     }
 
-    // Vertical Sweet-Spot Bar beside character (curls, bench, squat)
-    const barW = 28;
-    const barH = Math.min(220, this.h * 0.34);
-    const bx = Math.min(this.w - 64, cx + 162 * charScale);
-    const by = floorY - barH - 46;
+    // Vertical Sweet-Spot Bar beside character (slimmer & tucked nicely on narrow phones)
+    const isNarrow = this.w < 500;
+    const barW = isNarrow ? 22 : 28;
+    const barH = Math.min(220, this.h * (isNarrow ? 0.3 : 0.34));
+    const bx = Math.min(this.w - (isNarrow ? 38 : 58), cx + 192 * charScale);
+    const by = Math.max(82, floorY - barH - 54);
     const zone = this.getSweetSpot();
 
     ctx.save();
@@ -1777,32 +2109,43 @@ export class IronSparkEngine {
     ctx.fillStyle = '#99E9E0';
     ctx.fillRect(bx + 4, by + (1 - gEnd) * barH, barW - 8, (gEnd - gStart) * barH);
 
-    // Perfect (Gold) sweet spot!
-    ctx.fillStyle = '#F7B801';
+    // Perfect (Gold) sweet spot with subtle glow when needle hits inside!
+    const inPerf = this.meterPos >= zone.start && this.meterPos <= zone.end;
+    ctx.fillStyle = inPerf ? '#FFE066' : '#F7B801';
     ctx.fillRect(bx + 4, by + (1 - zone.end) * barH, barW - 8, (zone.end - zone.start) * barH);
     ctx.strokeStyle = INK;
     ctx.lineWidth = 2;
     ctx.strokeRect(bx + 4, by + (1 - zone.end) * barH, barW - 8, (zone.end - zone.start) * barH);
 
-    // Moving needle marker
+    // Smooth needle motion trail ghost
+    for (let i = 0; i < this.meterTrail.length - 1; i++) {
+      const ty = by + (1 - this.meterTrail[i]) * barH;
+      const frac = (i + 1) / this.meterTrail.length;
+      ctx.fillStyle = `rgba(242, 78, 62, ${frac * 0.24})`;
+      ctx.beginPath();
+      ctx.roundRect(bx - 6, ty - 5, barW + 12, 10, 4);
+      ctx.fill();
+    }
+
+    // Moving needle marker with live hit-zone pop!
     const ny = by + (1 - this.meterPos) * barH;
-    const inPerf = this.meterPos >= zone.start && this.meterPos <= zone.end;
+    const padX = inPerf ? 12 : 10;
     ctx.fillStyle = inPerf ? '#16B5A3' : '#F24E3E';
     ctx.strokeStyle = INK;
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.roundRect(bx - 10, ny - 8, barW + 20, 16, 6);
+    ctx.roundRect(bx - padX, ny - 8, barW + padX * 2, 16, 6);
     ctx.fill();
     ctx.stroke();
 
     // Label
-    ctx.fillStyle = '#FFFDF5';
+    ctx.fillStyle = inPerf ? '#FFE066' : '#FFFDF5';
     ctx.strokeStyle = INK;
     ctx.lineWidth = 4;
     ctx.font = '800 15px "Barlow Condensed", sans-serif';
     ctx.textAlign = 'center';
-    ctx.strokeText('SPACE', bx + barW / 2, by - 12);
-    ctx.fillText('SPACE', bx + barW / 2, by - 12);
+    ctx.strokeText(inPerf ? 'NOW!' : 'SPACE', bx + barW / 2, by - 12);
+    ctx.fillText(inPerf ? 'NOW!' : 'SPACE', bx + barW / 2, by - 12);
     ctx.restore();
   }
 
@@ -1956,34 +2299,42 @@ export class IronSparkEngine {
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.translate(p.x, p.y);
-      ctx.rotate(p.rotation);
       ctx.fillStyle = p.color;
       ctx.strokeStyle = INK;
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = 1.5;
       if (p.kind === 'sweat') {
+        // Velocity-aligned raindrop streak
+        const ang = Math.atan2(p.vy, p.vx);
+        const stretch = clamp(Math.hypot(p.vx, p.vy) / 170, 1, 2.2);
+        ctx.rotate(ang);
         ctx.beginPath();
-        ctx.arc(0, 0, p.size * 0.55, 0, Math.PI * 2);
+        ctx.ellipse(0, 0, p.size * 0.55 * stretch, p.size * 0.42, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       } else if (p.kind === 'dust') {
-        const puffScale = 1 + (1 - alpha) * 0.85;
-        ctx.globalAlpha = alpha * 0.52;
+        ctx.rotate(p.rotation);
+        const puffScale = 1 + (1 - alpha) * 1.05;
+        ctx.globalAlpha = alpha * 0.48;
         ctx.fillStyle = p.color;
         ctx.beginPath();
         ctx.arc(0, 0, p.size * 0.65 * puffScale, 0, Math.PI * 2);
-        ctx.arc(-p.size * 0.42 * puffScale, p.size * 0.14, p.size * 0.42 * puffScale, 0, Math.PI * 2);
-        ctx.arc(p.size * 0.44 * puffScale, p.size * 0.1, p.size * 0.38 * puffScale, 0, Math.PI * 2);
+        ctx.arc(-p.size * 0.42 * puffScale, p.size * 0.14, p.size * 0.44 * puffScale, 0, Math.PI * 2);
+        ctx.arc(p.size * 0.44 * puffScale, p.size * 0.1, p.size * 0.4 * puffScale, 0, Math.PI * 2);
         ctx.fill();
       } else if (p.kind === 'confetti') {
+        ctx.rotate(p.rotation);
         ctx.fillRect(-p.size * 0.6, -p.size * 0.3, p.size * 1.2, p.size * 0.6);
         ctx.strokeRect(-p.size * 0.6, -p.size * 0.3, p.size * 1.2, p.size * 0.6);
       } else {
+        // Sleek velocity-stretched impact spark
+        const ang = Math.atan2(p.vy, p.vx);
+        const len = clamp(Math.hypot(p.vx, p.vy) * 0.055, p.size, p.size * 2.6);
+        ctx.rotate(ang);
         ctx.beginPath();
-        ctx.moveTo(0, -p.size);
-        ctx.quadraticCurveTo(0, 0, p.size, 0);
-        ctx.quadraticCurveTo(0, 0, 0, p.size);
-        ctx.quadraticCurveTo(0, 0, -p.size, 0);
-        ctx.quadraticCurveTo(0, 0, 0, -p.size);
+        ctx.moveTo(len, 0);
+        ctx.lineTo(0, -p.size * 0.34);
+        ctx.lineTo(-len * 0.6, 0);
+        ctx.lineTo(0, p.size * 0.34);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();

@@ -248,13 +248,13 @@ class SoundEngine {
       this.tone(920, 1280, 0.05, 'triangle', 0.075);
       this.noise(0.12, 1600, 0.06, 0.02, 2.2, 2400);
       this.clank(id === 'lat_pulldown');
-    } else if (id === 'bench' || id === 'pec_fly') {
-      this.clank(true);
-      this.tone(id === 'pec_fly' ? 310 : 240, 180, 0.1, 'triangle', 0.08, 0.05);
-    } else if (id === 'squat' || id === 'leg_press') {
-      this.heavyThud(id === 'leg_press' ? 0.72 : 0.55);
-      this.noise(0.11, 520, 0.07, 0.03, 1.5, 900);
-      this.clank(true);
+    } else if (id === 'bench' || id === 'db_bench' || id === 'pec_fly' || id === 'ohp') {
+      this.clank(id !== 'db_bench');
+      this.tone(id === 'pec_fly' ? 310 : id === 'ohp' ? 280 : 240, 180, 0.1, 'triangle', 0.08, 0.05);
+    } else if (id === 'squat' || id === 'leg_press' || id === 'leg_ext' || id === 'calf_raise') {
+      this.heavyThud(id === 'leg_press' ? 0.72 : id === 'leg_ext' ? 0.42 : 0.55);
+      this.noise(0.11, id === 'leg_ext' ? 1120 : 520, 0.07, 0.03, 1.5, 900);
+      this.clank(id !== 'leg_ext');
     } else if (id === 'abs' || id === 'hanging_raise') {
       // Mat slap or steel grip clang
       this.noise(0.11, id === 'hanging_raise' ? 1150 : 380, 0.11, 0, 1.1);
@@ -278,23 +278,23 @@ class SoundEngine {
 
   exerciseRep(id: ExerciseId, weightLevel: number, perfect: boolean): void {
     const heavy = weightLevel >= 4;
-    if (id === 'curls') {
-      this.noise(0.13, 620, 0.065, 0, 1.5, 1650);
+    if (id === 'curls' || id === 'db_bench') {
+      this.noise(0.13, id === 'db_bench' ? 540 : 620, 0.065, 0, 1.5, 1650);
       this.tone(perfect ? 420 : 320, perfect ? 640 : 460, 0.09, 'triangle', 0.065, 0.05);
-      this.clank(false);
-    } else if (id === 'cable_push') {
+      this.clank(id === 'db_bench' && heavy);
+    } else if (id === 'cable_push' || id === 'leg_ext') {
       // Smooth pulley zip + stack click
-      this.noise(0.16, 2200, 0.08, 0, 2.0, 900);
-      this.tone(520, 260, 0.1, 'triangle', 0.075, 0.02);
+      this.noise(0.16, id === 'leg_ext' ? 1900 : 2200, 0.08, 0, 2.0, 900);
+      this.tone(id === 'leg_ext' ? 380 : 520, 240, 0.1, 'triangle', 0.075, 0.02);
       this.tone(heavy ? 190 : 280, 140, 0.08, 'square', 0.055, 0.11);
-    } else if (id === 'lat_pulldown') {
-      // Heavy overhead boom zip + deep stack kiss
-      this.noise(0.18, 1800, 0.09, 0, 1.7, 680);
+    } else if (id === 'lat_pulldown' || id === 'calf_raise') {
+      // Heavy stack zip + deep kiss
+      this.noise(0.18, id === 'calf_raise' ? 1300 : 1800, 0.09, 0, 1.7, 680);
       this.clank(heavy);
-      this.heavyThud(0.42);
-    } else if (id === 'bench') {
-      this.noise(0.16, 480, heavy ? 0.11 : 0.08, 0, 1.2, 1300);
-      this.tone(160, 92, 0.14, 'triangle', heavy ? 0.14 : 0.09, 0.02);
+      this.heavyThud(id === 'calf_raise' ? 0.56 : 0.42);
+    } else if (id === 'bench' || id === 'ohp') {
+      this.noise(0.16, id === 'ohp' ? 580 : 480, heavy ? 0.11 : 0.08, 0, 1.2, 1300);
+      this.tone(id === 'ohp' ? 195 : 160, 92, 0.14, 'triangle', heavy ? 0.14 : 0.09, 0.02);
       this.clank(heavy);
     } else if (id === 'pec_fly') {
       // Dual steel arm sweep + cable squeeze ping

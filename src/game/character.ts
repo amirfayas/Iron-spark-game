@@ -1,34 +1,29 @@
-import { getPhysiqueStageInfo, PHYSIQUE_STAGES } from './data';
-import { SPRITE_URIS } from './spriteData';
+import { PHYSIQUE_STAGES } from './data';
+import {
+  BodyMetrics,
+  clamp,
+  drawHand,
+  drawHeroHead,
+  drawIKArm,
+  drawIKLeg,
+  drawSeatedFrontLegs,
+  drawTorso,
+  easeInOutSine,
+  easeOutCubic,
+  getBodyMetrics,
+  INK,
+  lerp,
+  Vec2,
+} from './rig';
 import { CharacterRenderState, MuscleStats } from './types';
 
-const INK = '#181C26';
-
-// Preload all inline transparent WebP Flash cartoon sprites immediately
-const spriteCache: Record<string, HTMLImageElement> = {};
-if (typeof Image !== 'undefined') {
-  for (const [key, uri] of Object.entries(SPRITE_URIS)) {
-    const img = new Image();
-    img.src = uri;
-    spriteCache[key] = img;
-  }
-}
-
-function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * Math.max(0, Math.min(1, t));
-}
-
-function clamp(v: number, lo: number, hi: number): number {
-  return Math.max(lo, Math.min(hi, v));
-}
-
-function getReadySprite(key: string): HTMLImageElement | null {
-  const img = spriteCache[key];
-  if (!img || !img.complete || img.naturalWidth === 0) return null;
-  return img;
-}
-
-function drawSparkle(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color = '#FFF8C9'): void {
+function drawSparkle(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  r: number,
+  color = '#FFF8C9'
+): void {
   ctx.save();
   ctx.translate(x, y);
   ctx.fillStyle = color;
@@ -46,103 +41,6 @@ function drawSparkle(ctx: CanvasRenderingContext2D, x: number, y: number, r: num
   ctx.restore();
 }
 
-function drawBarbell(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  halfLen: number,
-  angle: number,
-  weightRatio: number
-): void {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(angle);
-
-  const bend = weightRatio * 5.5;
-  ctx.strokeStyle = INK;
-  ctx.lineWidth = 10;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(-halfLen, bend);
-  ctx.quadraticCurveTo(0, -bend * 0.25, halfLen, bend);
-  ctx.stroke();
-
-  ctx.strokeStyle = '#DCE4EC';
-  ctx.lineWidth = 5;
-  ctx.stroke();
-
-  const plateCount = Math.max(1, Math.min(4, 1 + Math.floor(weightRatio * 3.2)));
-  const colors = ['#2E86DE', '#F24E3E', '#16B5A3', '#E5A100'];
-
-  for (const side of [-1, 1]) {
-    for (let i = 0; i < plateCount; i++) {
-      const h = lerp(38, 76, Math.min(1, weightRatio + (plateCount - i) * 0.08)) - i * 8;
-      const w = 13;
-      const px = side * (halfLen - 16 - i * 12);
-      const py = bend * (1 - i * 0.14);
-      ctx.fillStyle = colors[(plateCount - 1 - i) % colors.length];
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 2.8;
-      ctx.beginPath();
-      ctx.roundRect(px - w / 2, py - h / 2, w, h, 4);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = 'rgba(255,255,255,0.28)';
-      ctx.fillRect(px - 3, py - h * 0.36, 3.5, h * 0.72);
-    }
-    ctx.fillStyle = '#E5A100';
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.roundRect(side * (halfLen - 2) - 4, bend - 9, 8, 18, 2);
-    ctx.fill();
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
-function easeInOutSine(t: number): number {
-  const c = clamp(t, 0, 1);
-  return -(Math.cos(Math.PI * c) - 1) / 2;
-}
-
-function easeOutCubic(t: number): number {
-  const c = clamp(t, 0, 1);
-  return 1 - Math.pow(1 - c, 3);
-}
-
-function drawGripHand(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  angle = 0,
-  scale = 1,
-  skinColor = '#EBB28A'
-): void {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(angle);
-  ctx.scale(scale, scale);
-  // Forearm stub cuff hint
-  ctx.fillStyle = skinColor;
-  ctx.strokeStyle = INK;
-  ctx.lineWidth = 2.4;
-  ctx.beginPath();
-  ctx.roundRect(-9, -7, 18, 14, 6);
-  ctx.fill();
-  ctx.stroke();
-  // Wrapped knuckle creases
-  ctx.strokeStyle = 'rgba(24,28,38,0.45)';
-  ctx.lineWidth = 1.6;
-  for (const kx of [-4, 0, 4]) {
-    ctx.beginPath();
-    ctx.moveTo(kx, -5);
-    ctx.lineTo(kx, 5);
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
 function drawTensionLines(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -151,12 +49,12 @@ function drawTensionLines(
   dirY: number,
   count: number,
   intensity: number,
-  color = 'rgba(255, 253, 245, 0.85)'
+  color = 'rgba(255, 224, 102, 0.9)'
 ): void {
   if (intensity <= 0.05) return;
   ctx.save();
   ctx.strokeStyle = color;
-  ctx.lineWidth = 2.6;
+  ctx.lineWidth = 2.8;
   ctx.lineCap = 'round';
   ctx.globalAlpha = clamp(intensity, 0, 1);
   for (let i = 0; i < count; i++) {
@@ -172,73 +70,161 @@ function drawTensionLines(
   ctx.restore();
 }
 
-function drawEffortFlushAndSweat(
+function drawSteelBeam(
   ctx: CanvasRenderingContext2D,
-  drawH: number,
-  flush: number,
-  sweat: number,
-  time: number
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r = 4,
+  withHoles = false,
+  baseColor = '#334155'
 ): void {
-  if (flush > 0.18) {
-    ctx.save();
-    ctx.fillStyle = `rgba(242, 78, 62, ${clamp(flush * 0.22, 0, 0.24)})`;
-    ctx.beginPath();
-    ctx.ellipse(-drawH * 0.045, -drawH * 0.84, 7.5, 4.5, 0, 0, Math.PI * 2);
-    ctx.ellipse(drawH * 0.045, -drawH * 0.84, 7.5, 4.5, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-  if (sweat > 0.32) {
-    ctx.save();
-    const drops = sweat > 0.72 ? 3 : 2;
-    for (let i = 0; i < drops; i++) {
-      const cyc = (time * (1.8 + i * 0.45) + i * 0.37) % 1;
-      const side = i % 2 === 0 ? -1 : 1;
-      const sx = side * (drawH * 0.08 + cyc * 14);
-      const sy = -drawH * 0.88 + cyc * cyc * 34;
-      ctx.globalAlpha = (1 - cyc) * clamp(sweat, 0, 1);
-      ctx.fillStyle = '#7DD3FC';
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 1.5;
+  const g = ctx.createLinearGradient(x, y, x + w, y);
+  g.addColorStop(0, '#475569');
+  g.addColorStop(0.28, baseColor);
+  g.addColorStop(0.82, '#1E293B');
+  g.addColorStop(1, '#0F172A');
+  ctx.save();
+  ctx.fillStyle = g;
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.8;
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
+  ctx.fill();
+  ctx.stroke();
+
+  // Machined metallic specular edge along left face
+  ctx.fillStyle = 'rgba(255,255,255,0.22)';
+  ctx.fillRect(x + 2.5, y + 3, Math.max(2, w * 0.16), Math.max(2, h - 6));
+
+  if (withHoles && h > 44) {
+    ctx.fillStyle = '#0B1120';
+    for (let hy = y + 14; hy < y + h - 12; hy += 18) {
       ctx.beginPath();
-      ctx.arc(sx, sy, 3.2, 0, Math.PI * 2);
+      ctx.arc(x + w / 2, hy, Math.min(2.6, w * 0.18), 0, Math.PI * 2);
       ctx.fill();
-      ctx.stroke();
     }
-    ctx.restore();
   }
+  ctx.restore();
+}
+
+function drawVinylPad(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r = 8,
+  color = '#2563EB'
+): void {
+  ctx.save();
+  // Dark steel mounting plate backing underneath
+  ctx.fillStyle = '#0F172A';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.roundRect(x + 2, y + 4, w - 4, h, r);
+  ctx.fill();
+  ctx.stroke();
+
+  // Cushioned leatherette gradient
+  const pg = ctx.createLinearGradient(x, y, x, y + h);
+  pg.addColorStop(0, '#FFFFFF');
+  pg.addColorStop(0.18, color);
+  pg.addColorStop(0.84, color);
+  pg.addColorStop(1, '#0F172A');
+  ctx.fillStyle = pg;
+  ctx.globalAlpha = 0.96;
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+
+  // Glossy vinyl top sheen
+  ctx.fillStyle = 'rgba(255,255,255,0.28)';
+  ctx.beginPath();
+  ctx.roundRect(x + 6, y + 3, Math.max(4, w - 12), Math.max(3, h * 0.28), 3);
+  ctx.fill();
+
+  // Subtle stitched seam line
+  ctx.strokeStyle = 'rgba(255,255,255,0.26)';
+  ctx.lineWidth = 1.2;
+  ctx.setLineDash([4, 4]);
+  ctx.beginPath();
+  ctx.roundRect(x + 4, y + 4, Math.max(4, w - 8), Math.max(4, h - 8), Math.max(2, r - 3));
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Crisp outer ink outline
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.8;
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawBolt(ctx: CanvasRenderingContext2D, x: number, y: number, r = 2.6): void {
+  ctx.fillStyle = '#CBD5E1';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
 }
 
 function drawPulleyWheel(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
-  r = 10,
+  r = 11,
   spinAngle = 0
 ): void {
   ctx.save();
   ctx.translate(x, y);
-  ctx.rotate(spinAngle);
-  ctx.fillStyle = '#F24E3E';
+
+  // Outer machined cable groove flange
+  ctx.fillStyle = '#1E293B';
   ctx.strokeStyle = INK;
   ctx.lineWidth = 2.6;
   ctx.beginPath();
-  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.arc(0, 0, r + 2, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
-  // Rotating spokes so pulley genuinely spins with every rep!
-  ctx.strokeStyle = '#991B1B';
-  ctx.lineWidth = 1.8;
-  for (let i = 0; i < 3; i++) {
-    const a = (i / 3) * Math.PI * 2;
+
+  // Spinning anodized wheel core
+  ctx.save();
+  ctx.rotate(spinAngle);
+  const wg = ctx.createRadialGradient(-2, -2, 1, 0, 0, r);
+  wg.addColorStop(0, '#F87171');
+  wg.addColorStop(0.7, '#DC2626');
+  wg.addColorStop(1, '#7F1D1D');
+  ctx.fillStyle = wg;
+  ctx.beginPath();
+  ctx.arc(0, 0, r - 0.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Weight-relief cutout spokes
+  ctx.strokeStyle = '#450A0A';
+  ctx.lineWidth = 2.1;
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2;
     ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(Math.cos(a) * (r - 2), Math.sin(a) * (r - 2));
+    ctx.moveTo(Math.cos(a) * 3, Math.sin(a) * 3);
+    ctx.lineTo(Math.cos(a) * (r - 2.5), Math.sin(a) * (r - 2.5));
     ctx.stroke();
   }
+  ctx.restore();
+
+  // Steel axle bolt
   ctx.fillStyle = '#E2E8F0';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.8;
   ctx.beginPath();
-  ctx.arc(0, 0, r * 0.36, 0, Math.PI * 2);
+  ctx.arc(0, 0, Math.max(3, r * 0.32), 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
   ctx.restore();
@@ -253,375 +239,1632 @@ function drawWeightStack(
   liftPx: number,
   selectedIdx: number
 ): void {
-  const plateH = 12;
+  const plateH = 11.5;
   const gap = 2.5;
   const stackTop = bottomY - totalPlates * (plateH + gap);
 
-  // Top shock-absorbing rubber cap + chrome guide rods with specular sheen
-  ctx.fillStyle = '#CBD5E1';
+  // Twin chrome guide rods + top shock absorber bushings
+  for (const rodOff of [-w * 0.32, w * 0.32 - 5.5]) {
+    const rg = ctx.createLinearGradient(cx + rodOff, 0, cx + rodOff + 5.5, 0);
+    rg.addColorStop(0, '#94A3B8');
+    rg.addColorStop(0.45, '#F8FAFC');
+    rg.addColorStop(1, '#475569');
+    ctx.fillStyle = rg;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.8;
+    ctx.fillRect(cx + rodOff, stackTop - 76, 5.5, bottomY - stackTop + 76);
+    ctx.strokeRect(cx + rodOff, stackTop - 76, 5.5, bottomY - stackTop + 76);
+  }
+  // Center selector shaft
+  ctx.fillStyle = '#64748B';
+  ctx.fillRect(cx - 2.2, stackTop - 76, 4.4, bottomY - stackTop + 70);
+
+  // Rubber top header cap + floor bumper pad
+  ctx.fillStyle = '#0F172A';
   ctx.strokeStyle = INK;
-  ctx.lineWidth = 2;
-  ctx.fillRect(cx - w * 0.32, stackTop - 72, 5.5, bottomY - stackTop + 72);
-  ctx.fillRect(cx + w * 0.32 - 5.5, stackTop - 72, 5.5, bottomY - stackTop + 72);
-  ctx.fillStyle = '#1E293B';
+  ctx.lineWidth = 2.2;
   ctx.beginPath();
-  ctx.roundRect(cx - w * 0.42, stackTop - 78, w * 0.84, 7, 3);
+  ctx.roundRect(cx - w * 0.48, stackTop - 84, w * 0.96, 8, 3);
+  ctx.roundRect(cx - w * 0.56, bottomY - 4, w * 1.12, 6, 2);
   ctx.fill();
   ctx.stroke();
-
-  // Floor rubber bumper pad
-  ctx.fillStyle = '#1E293B';
-  ctx.fillRect(cx - w * 0.56, bottomY - 3, w * 1.12, 5);
 
   for (let i = 0; i < totalPlates; i++) {
     const isMoving = i >= totalPlates - selectedIdx;
     const py = bottomY - (i + 1) * (plateH + gap) - (isMoving ? liftPx : 0);
-    ctx.fillStyle = isMoving ? '#334155' : '#475569';
+    const pg = ctx.createLinearGradient(cx - w / 2, py, cx - w / 2, py + plateH);
+    pg.addColorStop(0, isMoving ? '#475569' : '#64748B');
+    pg.addColorStop(0.45, isMoving ? '#1E293B' : '#334155');
+    pg.addColorStop(1, '#0F172A');
+    ctx.fillStyle = pg;
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.roundRect(cx - w / 2, py, w, plateH, 2.5);
     ctx.fill();
     ctx.stroke();
 
-    // Metallic bevel line
-    ctx.fillStyle = 'rgba(255,255,255,0.18)';
-    ctx.fillRect(cx - w / 2 + 4, py + 2.5, w - 8, 2.5);
+    // Specular chamfer edge + tiny white KG label strip
+    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    ctx.fillRect(cx - w / 2 + 4, py + 2, w - 8, 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.45)';
+    ctx.fillRect(cx - w / 2 + 5, py + 5.5, 7, 2.5);
 
-    // Subtle kg stencil tick marks
-    ctx.fillStyle = 'rgba(255,255,255,0.34)';
-    ctx.fillRect(cx - w / 2 + 6, py + 6.5, 6, 2);
+    // Pin hole on each plate
+    ctx.fillStyle = '#090D16';
+    ctx.beginPath();
+    ctx.arc(cx, py + plateH / 2, 2.1, 0, Math.PI * 2);
+    ctx.fill();
 
-    // Bright yellow selector pin + lanyard tether on bottom moving plate
+    // Yellow magnetic selector pin + hanging lanyard curl!
     if (i === totalPlates - selectedIdx) {
       ctx.fillStyle = '#F7B801';
       ctx.strokeStyle = INK;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 1.9;
       ctx.beginPath();
-      ctx.roundRect(cx - 5, py + 3, 22, 6, 3);
+      ctx.roundRect(cx - 5, py + 3, 24, 5.5, 2.5);
       ctx.fill();
       ctx.stroke();
+      // Coiled lanyard tether
       ctx.strokeStyle = '#F7B801';
       ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.arc(cx + 18, py + 9, 4, -Math.PI / 2, Math.PI / 2);
+      ctx.moveTo(cx + 18, py + 6);
+      ctx.quadraticCurveTo(cx + 28, py + 14, cx + 22, py + 26);
       ctx.stroke();
     }
   }
 }
 
-interface MorphLayer {
-  key: string;
-  alpha: number;
-  isPrimary: boolean;
-}
-
-/**
- * Resolves the gradual 7-stage sprite morph stack.
- * Smoothly blends stage i -> stage i+1 so muscle definition grows organically rather than popping!
- */
-function resolveMorphLayers(
-  overall: number,
-  tier: number,
-  isShirtless: boolean,
-  pose: CharacterRenderState['pose'],
-  posePhase: number,
-  stagePoseIndex: number
-): { layers: MorphLayer[]; primaryKey: string; stageProgress: number } {
-  const info = getPhysiqueStageInfo(overall);
-  const stageProgress = info.progressPct / 100;
-
-  // Clothed curl animation uses the 3-frame red tank dumbbell sprite once past rookie
-  if (pose === 'curls' && !isShirtless && overall >= 18) {
-    let curlKey = 'curl1';
-    if (posePhase >= 0.72) curlKey = 'curl3';
-    else if (posePhase >= 0.34) curlKey = 'curl2';
-    return {
-      layers: [{ key: curlKey, alpha: 1, isPrimary: true }],
-      primaryKey: curlKey,
-      stageProgress,
-    };
-  }
-
-  // Dedicated high-energy flex pose once the hero has built visible muscle (keeps skinny rookie authentic!)
-  const wantsFlex =
-    pose === 'flex' || pose === 'celebrate' || (pose === 'stage_pose' && stagePoseIndex <= 2);
-  if (wantsFlex && overall >= 44) {
-    const flexKey =
-      pose === 'stage_pose' && stagePoseIndex === 2 && overall >= 62
-        ? 'tier4'
-        : overall >= 90 || tier >= 6
-        ? 'tier4'
-        : overall >= 76
-        ? 'stage_pro_shredded'
-        : 'flex';
-    return {
-      layers: [{ key: flexKey, alpha: 1, isPrimary: true }],
-      primaryKey: flexKey,
-      stageProgress,
-    };
-  }
-
-  // Map stage keys for shirtless (all 7 distinct stages!) vs clothed
-  if (!isShirtless) {
-    if (overall < 16) {
-      const blend = clamp((overall - 8) / 8, 0, 1);
-      const ease = blend * blend * (3 - 2 * blend);
-      return ease > 0.02
-        ? {
-            layers: [
-              { key: 'tier1', alpha: 1, isPrimary: ease < 0.5 },
-              { key: 'tier2', alpha: ease, isPrimary: ease >= 0.5 },
-            ],
-            primaryKey: ease >= 0.5 ? 'tier2' : 'tier1',
-            stageProgress,
-          }
-        : { layers: [{ key: 'tier1', alpha: 1, isPrimary: true }], primaryKey: 'tier1', stageProgress };
-    }
-    if (overall < 46) {
-      const blend = clamp((overall - 34) / 12, 0, 1);
-      const ease = blend * blend * (3 - 2 * blend);
-      return ease > 0.02
-        ? {
-            layers: [
-              { key: 'tier2', alpha: 1, isPrimary: ease < 0.5 },
-              { key: 'stage_athletic', alpha: ease, isPrimary: ease >= 0.5 },
-            ],
-            primaryKey: ease >= 0.5 ? 'stage_athletic' : 'tier2',
-            stageProgress,
-          }
-        : { layers: [{ key: 'tier2', alpha: 1, isPrimary: true }], primaryKey: 'tier2', stageProgress };
-    }
-    // High tiers naturally burst out into full shirtless stages
-  }
-
-  const curKey = info.current.spriteKey;
-  if (info.next && info.blendToNext > 0.02) {
-    const nextKey = info.next.spriteKey;
-    const b = info.blendToNext;
-    return {
-      layers: [
-        // Fade base down slightly as next stage takes over so outlines stay super clean
-        { key: curKey, alpha: 1 - b * 0.42, isPrimary: b < 0.5 },
-        { key: nextKey, alpha: b, isPrimary: b >= 0.5 },
-      ],
-      primaryKey: b >= 0.5 ? nextKey : curKey,
-      stageProgress,
-    };
-  }
-
-  return {
-    layers: [{ key: curKey, alpha: 1, isPrimary: true }],
-    primaryKey: curKey,
-    stageProgress,
-  };
-}
-
-function drawGroundedSprite(
+function drawBarbellFront(
   ctx: CanvasRenderingContext2D,
-  img: HTMLImageElement,
-  targetH: number,
-  extraScaleX = 1,
-  extraScaleY = 1,
-  offsetY = 0,
-  alpha = 1
-): { w: number; h: number } {
-  const aspect = img.naturalWidth / img.naturalHeight;
-  const drawH = targetH * extraScaleY;
-  const drawW = targetH * aspect * extraScaleX;
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.drawImage(img, -drawW / 2, -drawH + offsetY, drawW, drawH);
-  ctx.restore();
-  return { w: drawW, h: drawH };
-}
-
-/**
- * Renders a smooth cross-faded morph stack of sprites with micro-growth scaling.
- */
-function drawMorphCharacter(
-  ctx: CanvasRenderingContext2D,
-  layers: MorphLayer[],
-  targetH: number,
-  scaleX: number,
-  scaleY: number,
-  offsetY: number
-): { w: number; h: number } {
-  let primaryDims = { w: targetH * 0.6, h: targetH };
-  for (const layer of layers) {
-    const img = getReadySprite(layer.key) ?? getReadySprite('tier1_shirtless') ?? getReadySprite('tier1');
-    if (!img) continue;
-    const dims = drawGroundedSprite(ctx, img, targetH, scaleX, scaleY, offsetY, layer.alpha);
-    if (layer.isPrimary) primaryDims = dims;
-  }
-  return primaryDims;
-}
-
-/**
- * Subtle warm pump glow right over the muscle group just trained!
- */
-function drawMusclePumpGlow(
-  ctx: CanvasRenderingContext2D,
-  group: keyof MuscleStats,
-  intensity: number,
-  drawH: number,
-  overall: number
+  x: number,
+  y: number,
+  halfLen: number,
+  angle: number,
+  weightRatio: number,
+  whip = 0
 ): void {
-  if (intensity <= 0.02) return;
-  const growth = clamp(overall / 100, 0, 1);
-  const spread = lerp(0.75, 1.38, growth);
-
-  const spots: Array<{ x: number; y: number; rx: number; ry: number }> = [];
-  if (group === 'arms') {
-    const armX = drawH * 0.165 * spread;
-    spots.push(
-      { x: -armX, y: -drawH * 0.62, rx: 22 * spread, ry: 28 * spread },
-      { x: armX, y: -drawH * 0.62, rx: 22 * spread, ry: 28 * spread }
-    );
-  } else if (group === 'chest') {
-    spots.push({ x: 0, y: -drawH * 0.66, rx: 38 * spread, ry: 22 * spread });
-  } else if (group === 'core') {
-    spots.push({ x: 0, y: -drawH * 0.54, rx: 25 * spread, ry: 30 * spread });
-  } else if (group === 'legs') {
-    const legX = drawH * 0.08 * spread;
-    spots.push(
-      { x: -legX, y: -drawH * 0.28, rx: 20 * spread, ry: 32 * spread },
-      { x: legX, y: -drawH * 0.28, rx: 20 * spread, ry: 32 * spread }
-    );
-  }
-
   ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  for (const s of spots) {
-    ctx.save();
-    ctx.translate(s.x, s.y);
-    ctx.scale(1, s.ry / Math.max(1, s.rx));
-    const grad = ctx.createRadialGradient(0, 0, 2, 0, 0, s.rx);
-    grad.addColorStop(0, `rgba(255, 198, 64, ${0.46 * intensity})`);
-    grad.addColorStop(0.55, `rgba(242, 96, 58, ${0.26 * intensity})`);
-    grad.addColorStop(1, 'rgba(242, 96, 58, 0)');
-    ctx.fillStyle = grad;
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+
+  const bend = weightRatio * 5.8 + whip * 9;
+  // Steel bar ink outline
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 10.5;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-halfLen, bend);
+  ctx.quadraticCurveTo(0, -bend * 0.28, halfLen, bend);
+  ctx.stroke();
+
+  // Chrome metallic shaft
+  ctx.strokeStyle = '#E2E8F0';
+  ctx.lineWidth = 5;
+  ctx.stroke();
+
+  // Knurled grip hatching zones
+  ctx.strokeStyle = 'rgba(30,41,59,0.55)';
+  ctx.lineWidth = 3.2;
+  ctx.setLineDash([2, 2.5]);
+  for (const s of [-1, 1]) {
     ctx.beginPath();
-    ctx.arc(0, 0, s.rx, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+    ctx.moveTo(s * 24, bend * 0.02);
+    ctx.lineTo(s * 76, bend * 0.28);
+    ctx.stroke();
   }
-  ctx.restore();
-}
+  ctx.setLineDash([]);
 
-/**
- * Draws shop accessories (sunglasses / gold chain) aligned cleanly on top of any sprite!
- */
-function drawOverlayAccessories(
-  ctx: CanvasRenderingContext2D,
-  spriteKey: string,
-  drawH: number,
-  state: CharacterRenderState
-): void {
-  const { equipped } = state;
-  const hasShades = equipped.accessories.includes('sunglasses');
-  const hasChain = equipped.accessories.includes('gold_chain');
+  const plateCount = Math.max(1, Math.min(4, 1 + Math.floor(weightRatio * 3.2)));
+  const colors = ['#2563EB', '#DC2626', '#0D9488', '#D97706'];
 
-  if (!hasShades && !hasChain) return;
-
-  // Eye & chest positions calibrated per illustrated sprite
-  let eyeY = -drawH * 0.875;
-  let eyeSpread = drawH * 0.082;
-  let neckY = -drawH * 0.74;
-  let neckR = drawH * 0.068;
-
-  if (spriteKey === 'tier4') {
-    eyeY = -drawH * 0.885;
-    eyeSpread = drawH * 0.072;
-    neckY = -drawH * 0.75;
-    neckR = drawH * 0.084;
-  } else if (spriteKey === 'stage_pro_shredded') {
-    eyeY = -drawH * 0.882;
-    eyeSpread = drawH * 0.076;
-    neckY = -drawH * 0.75;
-    neckR = drawH * 0.08;
-  } else if (spriteKey === 'tier3' || spriteKey === 'flex') {
-    eyeY = -drawH * 0.88;
-    eyeSpread = drawH * 0.08;
-    neckY = -drawH * 0.75;
-    neckR = drawH * 0.076;
-  } else if (spriteKey === 'stage_athletic') {
-    eyeY = -drawH * 0.878;
-    eyeSpread = drawH * 0.078;
-    neckY = -drawH * 0.74;
-    neckR = drawH * 0.072;
-  } else if (spriteKey === 'tier2_shirtless') {
-    eyeY = -drawH * 0.875;
-    eyeSpread = drawH * 0.08;
-    neckY = -drawH * 0.73;
-    neckR = drawH * 0.07;
-  } else if (spriteKey === 'stage_slim_fit') {
-    eyeY = -drawH * 0.874;
-    eyeSpread = drawH * 0.082;
-    neckY = -drawH * 0.73;
-    neckR = drawH * 0.066;
-  } else if (spriteKey === 'tier1_shirtless') {
-    eyeY = -drawH * 0.87;
-    eyeSpread = drawH * 0.088;
-    neckY = -drawH * 0.725;
-    neckR = drawH * 0.064;
-  } else if (spriteKey === 'curl1' || spriteKey === 'curl2' || spriteKey === 'curl3') {
-    eyeY = -drawH * 0.88;
-    eyeSpread = drawH * 0.075;
-    neckY = -drawH * 0.75;
-    neckR = drawH * 0.062;
-  }
-
-  if (hasShades) {
-    ctx.save();
-    ctx.translate(0, eyeY);
-    ctx.fillStyle = '#141720';
-    ctx.strokeStyle = '#F7B801';
+  for (const side of [-1, 1]) {
+    // Inner Olympic sleeve flange collar
+    ctx.fillStyle = '#94A3B8';
+    ctx.strokeStyle = INK;
     ctx.lineWidth = 2.2;
     ctx.beginPath();
-    ctx.roundRect(-eyeSpread - 2, -6, eyeSpread - 1, 13, 3.5);
+    ctx.roundRect(side * (halfLen - 28 - (plateCount - 1) * 12) - 4, bend - 12, 8, 24, 2);
     ctx.fill();
     ctx.stroke();
+
+    for (let i = 0; i < plateCount; i++) {
+      const h = lerp(38, 76, Math.min(1, weightRatio + (plateCount - i) * 0.08)) - i * 8;
+      const w = 13.5;
+      const px = side * (halfLen - 16 - i * 12.5);
+      const py = bend * (1 - i * 0.14);
+      ctx.fillStyle = colors[(plateCount - 1 - i) % colors.length];
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.roundRect(px - w / 2, py - h / 2, w, h, 4);
+      ctx.fill();
+      ctx.stroke();
+      // Beveled rubber lip & sheen
+      ctx.fillStyle = 'rgba(255,255,255,0.32)';
+      ctx.fillRect(px - 3.5, py - h * 0.38, 3.2, h * 0.76);
+      ctx.fillStyle = 'rgba(0,0,0,0.22)';
+      ctx.fillRect(px + 2, py - h * 0.44, 2.5, h * 0.88);
+    }
+
+    // Gold locking Olympic collar clamp
+    ctx.fillStyle = '#F7B801';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.1;
     ctx.beginPath();
-    ctx.roundRect(3, -6, eyeSpread - 1, 13, 3.5);
+    ctx.roundRect(side * (halfLen - 1) - 5, bend - 10, 10, 20, 3);
     ctx.fill();
     ctx.stroke();
-    ctx.strokeStyle = '#F7B801';
+  }
+  ctx.restore();
+}
+
+function drawBarbellSide(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  weightRatio: number
+): void {
+  const plateCount = Math.max(1, Math.min(3, 1 + Math.floor(weightRatio * 2.5)));
+  const outerR = lerp(24, 45, weightRatio);
+  const colors = ['#2563EB', '#DC2626', '#D97706'];
+
+  ctx.save();
+  ctx.translate(x, y);
+  for (let i = plateCount - 1; i >= 0; i--) {
+    const r = outerR - i * 5.5;
+    const pg = ctx.createRadialGradient(-r * 0.25, -r * 0.25, 2, 0, 0, r);
+    pg.addColorStop(0, colors[i % colors.length]);
+    pg.addColorStop(0.76, colors[i % colors.length]);
+    pg.addColorStop(1, '#0F172A');
+    ctx.fillStyle = pg;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Raised bumper rim recess ring
+    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
     ctx.lineWidth = 2.6;
     ctx.beginPath();
-    ctx.moveTo(-3, -1);
-    ctx.lineTo(3, -1);
+    ctx.arc(0, 0, r - 6.5, -Math.PI * 0.85, -Math.PI * 0.2);
     ctx.stroke();
-    ctx.strokeStyle = 'rgba(255,255,255,0.68)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(-eyeSpread + 2, -4);
-    ctx.lineTo(-eyeSpread + 7, 4);
-    ctx.moveTo(7, -4);
-    ctx.lineTo(12, 4);
-    ctx.stroke();
-    ctx.restore();
-  }
 
-  if (hasChain) {
-    ctx.save();
-    ctx.translate(0, neckY);
-    ctx.strokeStyle = '#E5A100';
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.arc(0, 0, neckR, Math.PI * 0.14, Math.PI * 0.86);
-    ctx.stroke();
+    // Inner matte weight plate hub
+    if (i === plateCount - 1 || i === 0) {
+      ctx.strokeStyle = 'rgba(0,0,0,0.34)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.62, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+  // Brushed chrome Olympic sleeve end + collar pin
+  ctx.fillStyle = '#CBD5E1';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.arc(0, 0, 8.8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#475569';
+  ctx.beginPath();
+  ctx.arc(0, 0, 3.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawHexDumbbell(
+  ctx: CanvasRenderingContext2D,
+  pos: Vec2,
+  angle: number,
+  weightRatio: number
+): void {
+  ctx.save();
+  ctx.translate(pos.x, pos.y);
+  ctx.rotate(angle);
+  const pw = lerp(9.5, 15, weightRatio);
+  const ph = lerp(22, 37, weightRatio);
+
+  // Knurled ergonomic chrome handle
+  const hg = ctx.createLinearGradient(0, -4.5, 0, 4.5);
+  hg.addColorStop(0, '#F8FAFC');
+  hg.addColorStop(0.55, '#94A3B8');
+  hg.addColorStop(1, '#475569');
+  ctx.fillStyle = hg;
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.3;
+  ctx.beginPath();
+  ctx.roundRect(-18, -4.2, 36, 8.4, 3);
+  ctx.fill();
+  ctx.stroke();
+
+  // TRUE faceted hexagonal rubber heads!
+  const capCol = weightRatio >= 0.68 ? '#D97706' : weightRatio >= 0.35 ? '#2563EB' : '#DC2626';
+  for (const s of [-1, 1]) {
+    const cx = s * 19.5;
+    const hw = pw / 2 + 1.5;
+    const hh = ph / 2;
+    const bev = 4;
+    ctx.fillStyle = '#1E293B';
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 1.6;
-    ctx.stroke();
-    ctx.fillStyle = '#F7B801';
+    ctx.lineWidth = 2.4;
     ctx.beginPath();
-    ctx.arc(0, neckR + 2, 7.5, 0, Math.PI * 2);
+    ctx.moveTo(cx - hw + bev, -hh);
+    ctx.lineTo(cx + hw - bev, -hh);
+    ctx.lineTo(cx + hw, -hh + bev * 1.4);
+    ctx.lineTo(cx + hw, hh - bev * 1.4);
+    ctx.lineTo(cx + hw - bev, hh);
+    ctx.lineTo(cx - hw + bev, hh);
+    ctx.lineTo(cx - hw, hh - bev * 1.4);
+    ctx.lineTo(cx - hw, -hh + bev * 1.4);
+    ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    drawSparkle(ctx, 0, neckR + 2, 4.5, '#FFFDF5');
-    ctx.restore();
+
+    // Accent rubber end band
+    ctx.fillStyle = capCol;
+    ctx.fillRect(cx - hw + 2.5, -hh + 6, (hw - 2.5) * 2, ph - 12);
+    // Top specular facet sheen
+    ctx.fillStyle = 'rgba(255,255,255,0.28)';
+    ctx.fillRect(cx - hw + 3, -hh + 2.5, (hw - 3) * 2, 4);
   }
+  ctx.restore();
+}
+
+function drawMusclePumpGlow(
+  ctx: CanvasRenderingContext2D,
+  pos: Vec2,
+  intensity: number,
+  radius = 34
+): void {
+  if (intensity <= 0.03) return;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const grad = ctx.createRadialGradient(pos.x, pos.y, 2, pos.x, pos.y, radius);
+  grad.addColorStop(0, `rgba(255, 206, 72, ${0.42 * intensity})`);
+  grad.addColorStop(0.6, `rgba(242, 92, 54, ${0.2 * intensity})`);
+  grad.addColorStop(1, 'rgba(242, 92, 54, 0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(pos.x, pos.y, radius, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawPumpHighlight(
+  ctx: CanvasRenderingContext2D,
+  group: keyof MuscleStats | undefined,
+  intensity: number,
+  anchors: { chest: Vec2; lArm: Vec2; rArm: Vec2; core: Vec2; legs: Vec2 }
+): void {
+  if (!group || intensity <= 0.04) return;
+  if (group === 'arms') {
+    drawMusclePumpGlow(ctx, anchors.lArm, intensity, 28);
+    drawMusclePumpGlow(ctx, anchors.rArm, intensity, 28);
+  } else if (group === 'chest') {
+    drawMusclePumpGlow(ctx, anchors.chest, intensity, 40);
+  } else if (group === 'core') {
+    drawMusclePumpGlow(ctx, anchors.core, intensity, 34);
+  } else if (group === 'legs') {
+    drawMusclePumpGlow(ctx, anchors.legs, intensity, 40);
+  }
+}
+
+function drawBenchPress(
+  ctx: CanvasRenderingContext2D,
+  m: BodyMetrics,
+  state: CharacterRenderState,
+  phase: number,
+  hasWrap: boolean
+): void {
+  const { weightRatio, shakeAmount, time } = state;
+  const press = easeOutCubic(phase);
+
+  // Commercial heavy-duty steel Olympic bench frame with bolted flange feet
+  drawSteelBeam(ctx, -132, -13, 248, 13, 4);
+  drawSteelBeam(ctx, -104, -64, 18, 52, 3);
+  drawSteelBeam(ctx, 60, -64, 18, 52, 3);
+  drawSteelBeam(ctx, -104, -214, 18, 198, 4, true);
+
+  // Welded angle support brace & bolts
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 8;
+  ctx.beginPath();
+  ctx.moveTo(-88, -116);
+  ctx.lineTo(-42, -70);
+  ctx.stroke();
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 3.5;
+  ctx.stroke();
+  drawBolt(ctx, -95, -56);
+  drawBolt(ctx, 69, -56);
+  drawBolt(ctx, -95, -18);
+
+  // Heavy steel J-hooks with red UHMW liner
+  ctx.fillStyle = '#E11D48';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.roundRect(-110, -162, 30, 10, 3);
+  ctx.fill();
+  ctx.stroke();
+
+  // Stitched commercial blue vinyl flat bench pad
+  drawVinylPad(ctx, -134, -78, 222, 22, 8, '#2563EB');
+
+  // Natural athletic bench biomechanics: arched lower back, feet planted driving leg drive!
+  const hip: Vec2 = { x: 18, y: -86 };
+  const neckBase: Vec2 = { x: -68 - lerp(0, 3, press), y: -87 - press * 2.5 };
+  const footFront: Vec2 = { x: 92, y: -11 };
+  const footBack: Vec2 = { x: 76, y: -13 };
+
+  // Realistic J-curve bench press bar path: touches low chest, locks out directly above shoulder joint!
+  const barShake = shakeAmount * Math.sin(time * 48) * 3.0;
+  const barPos: Vec2 = {
+    x: lerp(-46, -64, press) + barShake,
+    y: lerp(-112, -190, press),
+  };
+
+  // Back leg & back arm
+  drawIKLeg(ctx, { x: hip.x - 4, y: hip.y }, footBack, m, -1, 1, 0, false, 1.02);
+  drawIKArm(
+    ctx,
+    { x: neckBase.x + 8, y: neckBase.y - 4 },
+    { x: barPos.x + 4, y: barPos.y - 2 },
+    m,
+    1,
+    'grip',
+    -Math.PI / 2,
+    hasWrap,
+    false
+  );
+
+  // Torso resting flush on bench pad with chest expansion on press
+  const anchors = drawTorso(ctx, hip, neckBase, m, state, 'side', press);
+  // Head resting on bench pad tilted slightly toward barbell
+  drawHeroHead(
+    ctx,
+    { x: neckBase.x - 24, y: neckBase.y - 12 },
+    -Math.PI / 2 + 0.14,
+    m,
+    state,
+    'side'
+  );
+
+  // Front leg firmly planted driving leg drive
+  drawIKLeg(ctx, hip, footFront, m, -1, 1, 0, true, 1.02);
+
+  // Heavy Olympic barbell pressed straight above chest!
+  drawBarbellSide(ctx, barPos.x, barPos.y, weightRatio);
+
+  // Front arm physically gripping the bar
+  const fArm = drawIKArm(
+    ctx,
+    { x: neckBase.x + 12, y: neckBase.y - 2 },
+    barPos,
+    m,
+    1,
+    'grip',
+    -Math.PI / 2,
+    hasWrap,
+    true
+  );
+
+  // Subtle bar path sheen / power lines at lockout
+  if (press > 0.72) {
+    drawTensionLines(ctx, barPos.x, barPos.y - 28, 0, -1, 3, (press - 0.72) * 3.2);
+  }
+
+  drawPumpHighlight(ctx, state.muscleGlow?.group, state.muscleGlow?.intensity ?? 0, {
+    chest: anchors.chestCenter,
+    lArm: fArm.mid,
+    rArm: fArm.mid,
+    core: { x: lerp(hip.x, neckBase.x, 0.45), y: hip.y - 6 },
+    legs: { x: 56, y: -48 },
+  });
+}
+
+function drawSquat(
+  ctx: CanvasRenderingContext2D,
+  m: BodyMetrics,
+  state: CharacterRenderState,
+  phase: number,
+  hasWrap: boolean
+): void {
+  const { weightRatio, shakeAmount, time } = state;
+  const depth = easeInOutSine(phase);
+
+  // Commercial bolted Olympic Power Rack with height holes, pull-up bar & spare plate pegs!
+  drawSteelBeam(ctx, -134, -13, 268, 14, 5);
+  drawSteelBeam(ctx, -114, -296, 20, 286, 4, true);
+  drawSteelBeam(ctx, 94, -296, 20, 286, 4, true);
+  drawSteelBeam(ctx, -120, -302, 240, 15, 4);
+
+  // Rear spare bumper plates mounted on side storage pegs
+  for (const s of [-1, 1]) {
+    ctx.fillStyle = '#1E293B';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.roundRect(s === -1 ? -136 : 114, -96, 22, 54, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = s === -1 ? '#DC2626' : '#2563EB';
+    ctx.beginPath();
+    ctx.roundRect(s === -1 ? -130 : 118, -86, 12, 34, 3);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Heavy safety spotter arms with red UHMW strip
+  ctx.fillStyle = '#E11D48';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.roundRect(-98, -142, 38, 10, 3);
+  ctx.roundRect(60, -142, 38, 10, 3);
+  ctx.fill();
+  ctx.stroke();
+  drawBolt(ctx, -104, -294);
+  drawBolt(ctx, 104, -294);
+  drawBolt(ctx, -104, -20);
+  drawBolt(ctx, 104, -20);
+
+  // Squat biomechanics: deeper powerful hip drop, natural athletic stance!
+  const hipY = lerp(-132, -70, depth);
+  const hip: Vec2 = { x: 0, y: hipY };
+  const neckY = hipY - m.torsoLen * lerp(1.0, 0.85, depth);
+  const neckBase: Vec2 = { x: 0, y: neckY };
+  const footSpread = lerp(30, 42, m.legsG * 0.4 + 0.3);
+
+  // Both legs flex outward realistically with 2-bone Leg IK (left=+1 left, right=-1 right)!
+  const lLeg = drawIKLeg(ctx, { x: -m.hipHalfW * 0.56, y: hipY }, { x: -footSpread, y: -11 }, m, 1, -1, 0, true);
+  const rLeg = drawIKLeg(ctx, { x: m.hipHalfW * 0.56, y: hipY }, { x: footSpread, y: -11 }, m, -1, 1, 0, true);
+
+  // Torso
+  const anchors = drawTorso(ctx, hip, neckBase, m, state, 'front', 0.25);
+
+  // Bar rests across upper traps/shoulders behind neck
+  const barY = neckBase.y + 8;
+  const barAng = shakeAmount * Math.sin(time * 42) * 0.04;
+  const gripX = clamp(m.shoulderHalfW + 26, 52, 82);
+
+  drawBarbellFront(ctx, 0, barY, 152, barAng, weightRatio, shakeAmount * Math.sin(time * 32) * 0.35);
+
+  // Black padded neck cushion centered on traps
+  ctx.fillStyle = '#1E293B';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.roundRect(-22, barY - 6, 44, 12, 5);
+  ctx.fill();
+  ctx.stroke();
+
+  // Head focused forward!
+  drawHeroHead(ctx, anchors.headCenter, 0, m, state, 'front');
+
+  // BOTH hands locked firmly onto the barbell with elbows naturally tucked downward!
+  const lArm = drawIKArm(ctx, anchors.leftShoulder, { x: -gripX, y: barY }, m, -1, 'grip', barAng, hasWrap, true);
+  const rArm = drawIKArm(ctx, anchors.rightShoulder, { x: gripX, y: barY }, m, 1, 'grip', barAng, hasWrap, true);
+
+  if (depth < 0.25 && phase > 0.05) {
+    drawTensionLines(ctx, 0, barY - 22, 0, -1, 3, (0.25 - depth) * 3.5);
+  }
+
+  drawPumpHighlight(ctx, state.muscleGlow?.group, state.muscleGlow?.intensity ?? 0, {
+    chest: anchors.chestCenter,
+    lArm: lArm.mid,
+    rArm: rArm.mid,
+    core: { x: 0, y: lerp(hipY, neckY, 0.4) },
+    legs: { x: 0, y: (lLeg.mid.y + rLeg.mid.y) * 0.5 },
+  });
+}
+
+function drawCurls(
+  ctx: CanvasRenderingContext2D,
+  m: BodyMetrics,
+  state: CharacterRenderState,
+  phase: number,
+  hasWrap: boolean
+): void {
+  const { weightRatio, time } = state;
+  // Slightly staggered natural human curl timing
+  const rP = easeOutCubic(phase);
+  const lP = easeOutCubic(clamp(phase * 0.94 + Math.sin(time * 2) * 0.03, 0, 1));
+  const lean = -Math.max(rP, lP) * weightRatio * 0.05;
+
+  const hip: Vec2 = { x: 0, y: -124 };
+  const neckBase: Vec2 = { x: Math.sin(lean) * 14, y: -124 - m.torsoLen * Math.cos(lean) };
+
+  // Solid athletic stance (knees slightly outward, never crossed!)
+  const lLeg = drawIKLeg(ctx, { x: -m.hipHalfW * 0.55, y: hip.y }, { x: -28, y: -11 }, m, 1, -1, 0, true);
+  const rLeg = drawIKLeg(ctx, { x: m.hipHalfW * 0.55, y: hip.y }, { x: 28, y: -11 }, m, -1, 1, 0, true);
+
+  const anchors = drawTorso(ctx, hip, neckBase, m, state, 'front', 0.1);
+  drawHeroHead(ctx, anchors.headCenter, lean * 0.6, m, state, 'front');
+
+  // True semicircular curl trajectory from straight down by thighs up to shoulders!
+  const lSh = anchors.leftShoulder;
+  const rSh = anchors.rightShoulder;
+  const lHand: Vec2 = {
+    x: lSh.x - lerp(22, 6, lP),
+    y: lSh.y + lerp(84, 14, lP),
+  };
+  const rHand: Vec2 = {
+    x: rSh.x + lerp(22, 6, rP),
+    y: rSh.y + lerp(84, 14, rP),
+  };
+
+  // Elbows pinned naturally at ribs curling dumbbells upward toward shoulders!
+  const lArm = drawIKArm(ctx, lSh, lHand, m, -1, 'grip', lerp(0, -0.35, lP), hasWrap, true);
+  const rArm = drawIKArm(ctx, rSh, rHand, m, 1, 'grip', lerp(0, 0.35, rP), hasWrap, true);
+
+  drawHexDumbbell(ctx, lArm.end, lerp(-0.08, 0.25, lP), weightRatio);
+  drawHexDumbbell(ctx, rArm.end, lerp(0.08, -0.25, rP), weightRatio);
+  // Re-stamp knuckles on top of handle bar for crisp physical grip!
+  drawHand(ctx, lArm.end, lerp(-0.08, 0.25, lP), m, 'grip', hasWrap);
+  drawHand(ctx, rArm.end, lerp(0.08, -0.25, rP), m, 'grip', hasWrap);
+
+  if (Math.max(rP, lP) > 0.78) {
+    drawSparkle(ctx, lArm.end.x - 16, lArm.end.y - 24, 9, '#FFE066');
+    drawSparkle(ctx, rArm.end.x + 16, rArm.end.y - 24, 9, '#FFE066');
+  }
+
+  drawPumpHighlight(ctx, state.muscleGlow?.group, state.muscleGlow?.intensity ?? 0, {
+    chest: anchors.chestCenter,
+    lArm: lerpVec(lSh, lArm.mid, 0.6),
+    rArm: lerpVec(rSh, rArm.mid, 0.6),
+    core: { x: 0, y: -158 },
+    legs: { x: 0, y: (lLeg.mid.y + rLeg.mid.y) * 0.5 },
+  });
+}
+
+function lerpVec(a: Vec2, b: Vec2, t: number): Vec2 {
+  return { x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t) };
+}
+
+function drawCablePushdown(
+  ctx: CanvasRenderingContext2D,
+  m: BodyMetrics,
+  state: CharacterRenderState,
+  phase: number,
+  hasWrap: boolean
+): void {
+  const { weightRatio, time } = state;
+  const push = easeInOutSine(phase);
+  const towerX = 112;
+  const liftPx = lerp(0, 68, push);
+  const pulleySpin = push * Math.PI * 2.6;
+  const selectedPlates = Math.max(2, Math.min(8, 2 + Math.round(weightRatio * 6)));
+  const vib = weightRatio >= 0.5 && push > 0.25 ? Math.sin(time * 70) * weightRatio * 1.6 : 0;
+
+  // Heavy gusseted commercial cable stack tower
+  drawSteelBeam(ctx, towerX - 46, -15, 96, 16, 5);
+  drawSteelBeam(ctx, towerX - 26, -322, 14, 309, 3, true);
+  drawSteelBeam(ctx, towerX + 16, -322, 14, 309, 3, true);
+  drawWeightStack(ctx, towerX + 2, -15, 46, 8, liftPx, selectedPlates);
+
+  // Overhead cantilever boom with welded angle brace
+  drawSteelBeam(ctx, 2, -326, towerX + 42, 16, 5);
+  drawBolt(ctx, towerX - 19, -318);
+  drawBolt(ctx, towerX + 23, -318);
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 8;
+  ctx.beginPath();
+  ctx.moveTo(towerX - 18, -278);
+  ctx.lineTo(towerX - 54, -310);
+  ctx.stroke();
+  ctx.strokeStyle = '#64748B';
+  ctx.lineWidth = 3.5;
+  ctx.stroke();
+
+  // Hand target swings cleanly down from upper chest to full tricep lockout!
+  const handlePos: Vec2 = {
+    x: lerp(22, 16, push),
+    y: lerp(-182, -104, push),
+  };
+
+  // Hero standing facing tower with slight forward lean
+  const hip: Vec2 = { x: -48, y: -120 };
+  const neckBase: Vec2 = { x: -34 + push * 4, y: -120 - m.torsoLen * 0.96 };
+
+  // Staggered athletic stance (knees softly forward)
+  drawIKLeg(ctx, { x: hip.x - 4, y: hip.y }, { x: -64, y: -12 }, m, -1, 1, 0, false);
+  drawIKArm(
+    ctx,
+    { x: neckBase.x + 2, y: neckBase.y + 8 },
+    { x: handlePos.x + 3, y: handlePos.y - 2 },
+    m,
+    1,
+    'grip',
+    0.2,
+    hasWrap,
+    false
+  );
+
+  const anchors = drawTorso(ctx, hip, neckBase, m, state, 'side', 0.2);
+  drawHeroHead(ctx, { x: neckBase.x + 4, y: neckBase.y - 24 }, 0.14, m, state, 'side');
+  drawIKLeg(ctx, hip, { x: -24, y: -11 }, m, -1, 1, 0, true);
+
+  // Taut vibrating cable + spinning pulleys
+  ctx.strokeStyle = '#1E293B';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(towerX + 2, -110 - liftPx);
+  ctx.lineTo(towerX + 2, -316);
+  ctx.lineTo(handlePos.x, -316);
+  ctx.lineTo(handlePos.x + vib, handlePos.y - 12);
+  ctx.stroke();
+  drawPulleyWheel(ctx, towerX + 2, -316, 10, pulleySpin);
+  drawPulleyWheel(ctx, handlePos.x, -316, 10, pulleySpin);
+
+  // V-Bar chrome attachment + red grip handle
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 9;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(handlePos.x, handlePos.y - 12);
+  ctx.lineTo(handlePos.x, handlePos.y + 3);
+  ctx.stroke();
+  ctx.strokeStyle = '#E11D48';
+  ctx.lineWidth = 6;
+  ctx.stroke();
+
+  const fArm = drawIKArm(
+    ctx,
+    { x: neckBase.x + 2, y: neckBase.y + 10 },
+    handlePos,
+    m,
+    1,
+    'grip',
+    0.25,
+    hasWrap,
+    true
+  );
+
+  if (push > 0.72) {
+    drawTensionLines(ctx, handlePos.x, handlePos.y + 18, 0, 1, 3, (push - 0.72) * 3);
+  }
+
+  drawPumpHighlight(ctx, state.muscleGlow?.group, state.muscleGlow?.intensity ?? 0, {
+    chest: anchors.chestCenter,
+    lArm: fArm.mid,
+    rArm: fArm.mid,
+    core: { x: -40, y: -154 },
+    legs: { x: -42, y: -64 },
+  });
+}
+
+function drawPecFly(
+  ctx: CanvasRenderingContext2D,
+  m: BodyMetrics,
+  state: CharacterRenderState,
+  phase: number,
+  hasWrap: boolean
+): void {
+  const { weightRatio } = state;
+  const squeeze = easeInOutSine(phase);
+  const selectedPlates = Math.max(2, Math.min(8, 2 + Math.round(weightRatio * 6)));
+  const liftPx = lerp(0, 60, squeeze);
+  const pulleySpin = squeeze * Math.PI * 2.2;
+
+  // Commercial Pec Deck steel frame & stitched blue vinyl upholstery
+  drawSteelBeam(ctx, -90, -15, 180, 16, 5);
+  drawSteelBeam(ctx, -38, -298, 76, 17, 5);
+  drawSteelBeam(ctx, -16, -288, 32, 276, 5, true);
+  drawWeightStack(ctx, 114, -15, 42, 8, liftPx, selectedPlates);
+  drawSteelBeam(ctx, 84, -290, 58, 14, 4);
+  drawBolt(ctx, 0, -289);
+  drawBolt(ctx, -64, -8);
+  drawBolt(ctx, 64, -8);
+
+  ctx.strokeStyle = '#1E293B';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(114, -110 - liftPx);
+  ctx.lineTo(114, -280);
+  ctx.lineTo(-24, -280);
+  ctx.stroke();
+  drawPulleyWheel(ctx, 114, -280, 9.5, pulleySpin);
+
+  // Plush stitched backrest & adjustable seat
+  drawVinylPad(ctx, -26, -210, 52, 126, 10, '#0284C7');
+  drawVinylPad(ctx, -46, -96, 92, 24, 8, '#0284C7');
+
+  // Seated hero
+  const hip: Vec2 = { x: 0, y: -96 };
+  const neckBase: Vec2 = { x: 0, y: -96 - m.torsoLen * 0.96 };
+
+  // Natural foreshortened seated legs (knees straight forward apart, zero X crossing!)
+  const seated = drawSeatedFrontLegs(ctx, hip.y + 4, m, 24, -11);
+
+  const anchors = drawTorso(ctx, hip, neckBase, m, state, 'front', squeeze);
+  drawHeroHead(ctx, anchors.headCenter, 0, m, state, 'front');
+
+  // Dual curved iron fly arms swinging inward!
+  const spreadX = lerp(88, Math.max(26, m.shoulderHalfW * 0.88), squeeze);
+  const handY = lerp(-166, -172, squeeze);
+  for (const side of [-1, 1]) {
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 10.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(side * 24, -280);
+    ctx.quadraticCurveTo(side * (spreadX + 24), -226, side * spreadX, handY);
+    ctx.stroke();
+    ctx.strokeStyle = '#94A3B8';
+    ctx.lineWidth = 4.4;
+    ctx.stroke();
+
+    ctx.fillStyle = '#F7B801';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.roundRect(side * spreadX - 8.5, handY - 32, 17, 52, 8);
+    ctx.fill();
+    ctx.stroke();
+  }
+  drawPulleyWheel(ctx, -24, -280, 8.5, -pulleySpin);
+  drawPulleyWheel(ctx, 24, -280, 8.5, pulleySpin);
+
+  // Natural pec-deck elbows slightly bent downward/outward — gripping upright yellow handles!
+  const lHand: Vec2 = { x: -spreadX, y: handY + 4 };
+  const rHand: Vec2 = { x: spreadX, y: handY + 4 };
+  const lBend: 1 | -1 = lHand.x <= anchors.leftShoulder.x ? -1 : 1;
+  const rBend: 1 | -1 = rHand.x >= anchors.rightShoulder.x ? 1 : -1;
+  const lArm = drawIKArm(ctx, anchors.leftShoulder, lHand, m, lBend, 'grip', 0, hasWrap, true);
+  const rArm = drawIKArm(ctx, anchors.rightShoulder, rHand, m, rBend, 'grip', 0, hasWrap, true);
+
+  if (squeeze > 0.78) {
+    drawSparkle(ctx, 0, -172, 13, '#FFE066');
+    drawTensionLines(ctx, 0, -170, 0, -1, 2, (squeeze - 0.78) * 4);
+  }
+
+  drawPumpHighlight(ctx, state.muscleGlow?.group, state.muscleGlow?.intensity ?? 0, {
+    chest: anchors.chestCenter,
+    lArm: lArm.mid,
+    rArm: rArm.mid,
+    core: { x: 0, y: -130 },
+    legs: { x: 0, y: (seated.leftKnee.y + seated.rightKnee.y) * 0.5 },
+  });
+}
+
+function drawDumbbellBench(
+  ctx: CanvasRenderingContext2D,
+  m: BodyMetrics,
+  state: CharacterRenderState,
+  phase: number,
+  hasWrap: boolean
+): void {
+  const { weightRatio, shakeAmount, time } = state;
+  const press = easeOutCubic(phase);
+
+  // Commercial heavy-duty flat dumbbell bench
+  drawSteelBeam(ctx, -126, -13, 228, 13, 4);
+  drawSteelBeam(ctx, -98, -64, 18, 52, 3);
+  drawSteelBeam(ctx, 58, -64, 18, 52, 3);
+  drawBolt(ctx, -89, -54);
+  drawBolt(ctx, 67, -54);
+  drawVinylPad(ctx, -134, -78, 222, 22, 8, '#2563EB');
+
+  // Hero lying solidly on bench pressing twin faceted hex dumbbells overhead!
+  const hip: Vec2 = { x: 18, y: -86 };
+  const neckBase: Vec2 = { x: -68, y: -87 - press * 2.5 };
+  const footFront: Vec2 = { x: 92, y: -11 };
+  const footBack: Vec2 = { x: 76, y: -13 };
+
+  const vib = shakeAmount * Math.sin(time * 46) * 2.6;
+  const backHand: Vec2 = { x: -62 + lerp(10, -2, press) + vib, y: lerp(-108, -182, press) };
+  const frontHand: Vec2 = { x: -56 + lerp(-4, -2, press) - vib, y: lerp(-104, -176, press) };
+
+  // Back leg & back arm with dumbbell behind torso
+  drawIKLeg(ctx, { x: hip.x - 4, y: hip.y }, footBack, m, -1, 1, 0, false, 1.02);
+  drawIKArm(ctx, { x: neckBase.x + 8, y: neckBase.y - 4 }, backHand, m, 1, 'grip', -Math.PI / 2, hasWrap, false);
+  drawHexDumbbell(ctx, backHand, lerp(-0.18, 0.08, press), weightRatio);
+
+  const anchors = drawTorso(ctx, hip, neckBase, m, state, 'side', press);
+  drawHeroHead(ctx, { x: neckBase.x - 24, y: neckBase.y - 12 }, -Math.PI / 2 + 0.14, m, state, 'side');
+
+  // Front leg anchored on floor
+  drawIKLeg(ctx, hip, footFront, m, -1, 1, 0, true, 1.02);
+
+  // Front arm pressing front dumbbell cleanly upward!
+  const fArm = drawIKArm(ctx, { x: neckBase.x + 12, y: neckBase.y - 2 }, frontHand, m, 1, 'grip', -Math.PI / 2, hasWrap, true);
+  drawHexDumbbell(ctx, fArm.end, lerp(0.14, -0.06, press), weightRatio);
+  drawHand(ctx, fArm.end, -Math.PI / 2, m, 'grip', hasWrap);
+
+  if (press > 0.72) {
+    drawSparkle(ctx, frontHand.x, frontHand.y - 24, 10, '#FFE066');
+    drawTensionLines(ctx, frontHand.x, frontHand.y - 28, 0, -1, 3, (press - 0.72) * 3);
+  }
+
+  drawPumpHighlight(ctx, state.muscleGlow?.group, state.muscleGlow?.intensity ?? 0, {
+    chest: anchors.chestCenter,
+    lArm: fArm.mid,
+    rArm: fArm.mid,
+    core: { x: lerp(hip.x, neckBase.x, 0.45), y: hip.y - 6 },
+    legs: { x: 56, y: -48 },
+  });
+}
+
+function drawOverheadPress(
+  ctx: CanvasRenderingContext2D,
+  m: BodyMetrics,
+  state: CharacterRenderState,
+  phase: number,
+  hasWrap: boolean
+): void {
+  const { weightRatio, shakeAmount, time } = state;
+  const press = easeOutCubic(phase);
+
+  // Braced standing athletic stance with head-through lockout!
+  const hip: Vec2 = { x: 0, y: -132 };
+  const lean = lerp(0.04, -0.03, press);
+  const neckBase: Vec2 = { x: Math.sin(lean) * 16, y: -132 - m.torsoLen * Math.cos(lean) };
+
+  const lLeg = drawIKLeg(ctx, { x: -m.hipHalfW * 0.58, y: hip.y }, { x: -32, y: -11 }, m, 1, -1, 0, true);
+  const rLeg = drawIKLeg(ctx, { x: m.hipHalfW * 0.58, y: hip.y }, { x: 32, y: -11 }, m, -1, 1, 0, true);
+
+  const anchors = drawTorso(ctx, hip, neckBase, m, state, 'front', 0.4 + press * 0.5);
+  // Realistic head tilt clears barbell path mid-press then locks through at top!
+  const headTilt = press > 0.25 && press < 0.72 ? -0.1 : -press * 0.04;
+  drawHeroHead(ctx, anchors.headCenter, headTilt, m, state, 'front');
+
+  // Olympic barbell driven cleanly from collarbone UP to straight overhead lockout!
+  const barY = lerp(neckBase.y + 8, neckBase.y - 86, press);
+  const barAng = shakeAmount * Math.sin(time * 42) * 0.04;
+  const gripX = clamp(m.shoulderHalfW + 18, 46, 68);
+
+  const lArm = drawIKArm(ctx, anchors.leftShoulder, { x: -gripX, y: barY }, m, -1, 'grip', barAng, hasWrap, true, 1.04);
+  const rArm = drawIKArm(ctx, anchors.rightShoulder, { x: gripX, y: barY }, m, 1, 'grip', barAng, hasWrap, true, 1.04);
+
+  drawBarbellFront(ctx, 0, barY, 148, barAng, weightRatio, shakeAmount * Math.sin(time * 34) * 0.3);
+  // Knuckles clasped tightly over barbell shaft
+  drawHand(ctx, lArm.end, barAng, m, 'grip', hasWrap);
+  drawHand(ctx, rArm.end, barAng, m, 'grip', hasWrap);
+
+  if (press > 0.74) {
+    drawTensionLines(ctx, 0, barY - 26, 0, -1, 3, (press - 0.74) * 3.4);
+    drawSparkle(ctx, -gripX - 24, barY - 12, 9, '#FFE066');
+    drawSparkle(ctx, gripX + 24, barY - 12, 9, '#FFE066');
+  }
+
+  drawPumpHighlight(ctx, state.muscleGlow?.group, state.muscleGlow?.intensity ?? 0, {
+    chest: anchors.chestCenter,
+    lArm: anchors.leftShoulder,
+    rArm: anchors.rightShoulder,
+    core: { x: 0, y: -158 },
+    legs: { x: 0, y: (lLeg.mid.y + rLeg.mid.y) * 0.5 },
+  });
+}
+
+function drawLegExtension(
+  ctx: CanvasRenderingContext2D,
+  m: BodyMetrics,
+  state: CharacterRenderState,
+  phase: number,
+  hasWrap: boolean
+): void {
+  const { weightRatio } = state;
+  const kick = easeOutCubic(phase);
+  const selectedPlates = Math.max(2, Math.min(8, 2 + Math.round(weightRatio * 6)));
+  const liftPx = lerp(0, 62, kick);
+  const pulleySpin = kick * Math.PI * 2.1;
+
+  // Rear commercial weight stack tower (LEFT side)
+  const towerX = -114;
+  drawSteelBeam(ctx, towerX - 44, -15, 198, 16, 5);
+  drawSteelBeam(ctx, towerX - 22, -244, 14, 232, 3, true);
+  drawSteelBeam(ctx, towerX + 14, -244, 14, 232, 3, true);
+  drawWeightStack(ctx, towerX + 3, -15, 42, 8, liftPx, selectedPlates);
+
+  // Heavy angled seat pedestal + plush teal vinyl cushions
+  drawSteelBeam(ctx, -26, -86, 32, 74, 4, true);
+  drawVinylPad(ctx, -46, -106, 94, 24, 8, '#14B8A6');
+  ctx.save();
+  ctx.translate(-44, -104);
+  ctx.rotate(-0.2);
+  drawVinylPad(ctx, -18, -98, 24, 104, 8, '#14B8A6');
+  ctx.restore();
+  drawBolt(ctx, -10, -88);
+  drawBolt(ctx, -10, -24);
+
+  // Taut cable from weight stack to knee pivot cam
+  const pivot: Vec2 = { x: 46, y: -96 };
+  ctx.strokeStyle = '#1E293B';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(towerX + 3, -110 - liftPx);
+  ctx.lineTo(towerX + 3, -234);
+  ctx.lineTo(pivot.x - 10, -118);
+  ctx.lineTo(pivot.x, pivot.y);
+  ctx.stroke();
+  drawPulleyWheel(ctx, towerX + 3, -234, 9, pulleySpin);
+  drawPulleyWheel(ctx, pivot.x, pivot.y, 11, -pulleySpin);
+
+  // Athlete seated upright gripping side handles!
+  const hip: Vec2 = { x: -16, y: -110 };
+  const neckBase: Vec2 = { x: -34, y: -110 - m.torsoLen * 0.94 };
+  const sideHandle: Vec2 = { x: -14, y: -102 };
+
+  // Shin swings cleanly from vertical down (kick=0) up to full horizontal quad extension (kick=1)!
+  const swingAng = lerp(Math.PI * 0.56, 0.04, kick);
+  const footPos: Vec2 = {
+    x: pivot.x + Math.cos(swingAng) * 58,
+    y: pivot.y + Math.sin(swingAng) * 58,
+  };
+
+  drawIKLeg(ctx, { x: hip.x - 4, y: hip.y }, { x: footPos.x - 4, y: footPos.y - 3 }, m, -1, 1, swingAng - Math.PI / 2, false, 1.04);
+  const anchors = drawTorso(ctx, hip, neckBase, m, state, 'side', 0.15);
+  drawHeroHead(ctx, { x: neckBase.x + 2, y: neckBase.y - 24 }, 0.06, m, state, 'side');
+
+  // Front leg driving the ankle roller!
+  const fLeg = drawIKLeg(ctx, hip, footPos, m, -1, 1, swingAng - Math.PI / 2, true, 1.04);
+
+  // Swinging steel lever arm + yellow foam ankle roller locked against shins!
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 10;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(pivot.x, pivot.y);
+  ctx.lineTo(footPos.x + Math.cos(swingAng) * 6, footPos.y + Math.sin(swingAng) * 6);
+  ctx.stroke();
+  ctx.strokeStyle = '#94A3B8';
+  ctx.lineWidth = 4.6;
+  ctx.stroke();
+
+  ctx.fillStyle = '#F7B801';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.arc(footPos.x + 4, footPos.y - 2, 12, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Hand gripping machine side handle
+  drawIKArm(ctx, { x: neckBase.x + 6, y: neckBase.y + 8 }, sideHandle, m, 1, 'grip', 0, hasWrap, true);
+
+  if (kick > 0.72) {
+    drawSparkle(ctx, footPos.x + 18, footPos.y - 16, 11, '#FFE066');
+    drawTensionLines(ctx, footPos.x + 12, footPos.y - 18, 0.7, -0.7, 2, (kick - 0.72) * 3.2);
+  }
+
+  drawPumpHighlight(ctx, state.muscleGlow?.group, state.muscleGlow?.intensity ?? 0, {
+    chest: anchors.chestCenter,
+    lArm: neckBase,
+    rArm: neckBase,
+    core: { x: -24, y: -146 },
+    legs: fLeg.mid,
+  });
+}
+
+function drawCalfRaise(
+  ctx: CanvasRenderingContext2D,
+  m: BodyMetrics,
+  state: CharacterRenderState,
+  phase: number,
+  hasWrap: boolean
+): void {
+  const { weightRatio } = state;
+  const rise = easeOutCubic(phase);
+  const selectedPlates = Math.max(2, Math.min(8, 2 + Math.round(weightRatio * 6)));
+  const heelLift = lerp(0, 26, rise);
+  const liftPx = lerp(0, 56, rise);
+
+  // Commercial welded standing calf raise tower + diamond-tread non-slip foot block!
+  const towerX = -98;
+  drawSteelBeam(ctx, towerX - 42, -15, 224, 16, 5);
+  drawSteelBeam(ctx, towerX - 22, -298, 16, 286, 3, true);
+  drawSteelBeam(ctx, towerX + 16, -298, 16, 286, 3, true);
+  drawWeightStack(ctx, towerX + 5, -15, 42, 8, liftPx, selectedPlates);
+
+  // Raised steel/rubber calf step block with non-slip cyan tread
+  drawSteelBeam(ctx, 2, -36, 94, 24, 5, false, '#1E293B');
+  ctx.fillStyle = '#06B6D4';
+  ctx.fillRect(8, -36, 82, 6);
+  ctx.strokeStyle = 'rgba(0,0,0,0.4)';
+  ctx.lineWidth = 1.6;
+  for (let tx = 14; tx < 86; tx += 10) {
+    ctx.beginPath();
+    ctx.moveTo(tx, -35);
+    ctx.lineTo(tx + 4, -30);
+    ctx.stroke();
+  }
+  drawBolt(ctx, 12, -22);
+  drawBolt(ctx, 84, -22);
+
+  // Hero standing with balls of feet on edge, driving powerfully onto tiptoes!
+  const hip: Vec2 = { x: 26, y: -148 - heelLift };
+  const neckBase: Vec2 = { x: 26, y: -148 - heelLift - m.torsoLen };
+  const footPos: Vec2 = { x: 34, y: -38 - heelLift * 0.52 };
+  const shoeAng = lerp(0.14, -0.34, rise);
+
+  // Rear leg + front leg rising dramatically onto toes (knees softly forward)!
+  drawIKLeg(ctx, { x: hip.x - 4, y: hip.y }, { x: footPos.x - 8, y: footPos.y }, m, -1, 1, shoeAng, false);
+  const anchors = drawTorso(ctx, hip, neckBase, m, state, 'side', 0.25);
+  drawHeroHead(ctx, { x: neckBase.x + 2, y: neckBase.y - 24 }, 0.04, m, state, 'side');
+  const fLeg = drawIKLeg(ctx, hip, footPos, m, -1, 1, shoeAng, true);
+
+  // Heavy hinged shoulder yoke lever arm resting squarely on hero's traps!
+  const yokeY = neckBase.y + 2;
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 14;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(towerX + 10, -252 - liftPx * 0.15);
+  ctx.lineTo(neckBase.x + 24, yokeY);
+  ctx.stroke();
+  ctx.strokeStyle = '#64748B';
+  ctx.lineWidth = 7;
+  ctx.stroke();
+
+  // Padded cyan shoulder pad cushion + front grip handle
+  ctx.fillStyle = '#06B6D4';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.8;
+  ctx.beginPath();
+  ctx.roundRect(neckBase.x - 16, yokeY - 12, 46, 18, 8);
+  ctx.fill();
+  ctx.stroke();
+  ctx.strokeStyle = '#F24E3E';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(neckBase.x + 24, yokeY);
+  ctx.lineTo(neckBase.x + 42, yokeY + 26);
+  ctx.stroke();
+
+  // Arm reaching up gripping the yoke handle!
+  drawIKArm(ctx, { x: neckBase.x + 6, y: neckBase.y + 10 }, { x: neckBase.x + 38, y: yokeY + 20 }, m, 1, 'grip', 0.3, hasWrap, true);
+
+  if (rise > 0.72) {
+    drawSparkle(ctx, footPos.x - 12, footPos.y - 36, 10, '#FFE066');
+    drawTensionLines(ctx, neckBase.x, yokeY - 24, 0, -1, 3, (rise - 0.72) * 3.2);
+  }
+
+  drawPumpHighlight(ctx, state.muscleGlow?.group, state.muscleGlow?.intensity ?? 0, {
+    chest: anchors.chestCenter,
+    lArm: neckBase,
+    rArm: neckBase,
+    core: { x: 26, y: hip.y - 38 },
+    legs: { x: footPos.x - 4, y: lerp(fLeg.mid.y, footPos.y, 0.55) },
+  });
+}
+
+function drawLatPulldown(
+  ctx: CanvasRenderingContext2D,
+  m: BodyMetrics,
+  state: CharacterRenderState,
+  phase: number,
+  hasWrap: boolean
+): void {
+  const { weightRatio, time } = state;
+  const pull = easeInOutSine(phase);
+  const towerX = -124;
+  const selectedPlates = Math.max(2, Math.min(8, 2 + Math.round(weightRatio * 6)));
+  const liftPx = lerp(0, 68, pull);
+  const barY = lerp(-284, -178, pull);
+  const pulleySpin = pull * Math.PI * 2.5;
+  const vib = weightRatio >= 0.5 && pull > 0.35 ? Math.sin(time * 66) * weightRatio * 1.4 : 0;
+
+  // Heavy commercial lat pulldown tower
+  drawSteelBeam(ctx, towerX - 44, -15, 88, 16, 5);
+  drawSteelBeam(ctx, towerX - 26, -328, 14, 316, 3, true);
+  drawSteelBeam(ctx, towerX + 12, -328, 14, 316, 3, true);
+  drawWeightStack(ctx, towerX, -15, 44, 8, liftPx, selectedPlates);
+  drawSteelBeam(ctx, towerX - 30, -334, 184, 16, 5);
+  drawBolt(ctx, towerX - 18, -326);
+  drawBolt(ctx, towerX + 18, -326);
+
+  // Stitched indigo seat pad
+  drawVinylPad(ctx, -46, -96, 92, 24, 8, '#6366F1');
+
+  // Hero seated with knees locked under red rollers, slight lean back on pull!
+  const hip: Vec2 = { x: 0, y: -96 };
+  const neckBase: Vec2 = { x: 0, y: -96 - m.torsoLen * lerp(0.98, 0.92, pull) };
+
+  const seated = drawSeatedFrontLegs(ctx, hip.y + 4, m, 24, -11);
+
+  // Red foam thigh rollers locking hero securely down!
+  ctx.fillStyle = '#F24E3E';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.roundRect(-46, -110, 36, 16, 7);
+  ctx.roundRect(10, -110, 36, 16, 7);
+  ctx.fill();
+  ctx.stroke();
+
+  const anchors = drawTorso(ctx, hip, neckBase, m, state, 'front', pull * 0.65);
+  drawHeroHead(ctx, anchors.headCenter, -pull * 0.05, m, state, 'front');
+
+  // Cable & pulleys
+  ctx.strokeStyle = '#1E293B';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(towerX, -110 - liftPx);
+  ctx.lineTo(towerX, -324);
+  ctx.lineTo(0, -324);
+  ctx.lineTo(vib, barY - 4);
+  ctx.stroke();
+  drawPulleyWheel(ctx, towerX, -324, 9.5, pulleySpin);
+  drawPulleyWheel(ctx, 0, -324, 9.5, pulleySpin);
+
+  // Wide bent lat bar
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 9.5;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-98, barY + 20);
+  ctx.lineTo(-64, barY);
+  ctx.lineTo(64, barY);
+  ctx.lineTo(98, barY + 20);
+  ctx.stroke();
+  ctx.strokeStyle = '#CBD5E1';
+  ctx.lineWidth = 4.6;
+  ctx.stroke();
+
+  // BOTH articulated IK arms reach UP and pull wide bar DOWN (elbows wide & out!)
+  const gripX = lerp(74, 80, m.overallG);
+  const lArm = drawIKArm(ctx, anchors.leftShoulder, { x: -gripX, y: barY + 10 }, m, -1, 'grip', -0.45, hasWrap, true, 1.06);
+  const rArm = drawIKArm(ctx, anchors.rightShoulder, { x: gripX, y: barY + 10 }, m, 1, 'grip', 0.45, hasWrap, true, 1.06);
+
+  drawPumpHighlight(ctx, state.muscleGlow?.group, state.muscleGlow?.intensity ?? 0, {
+    chest: anchors.chestCenter,
+    lArm: lArm.mid,
+    rArm: rArm.mid,
+    core: { x: 0, y: -130 },
+    legs: { x: 0, y: (seated.leftKnee.y + seated.rightKnee.y) * 0.5 },
+  });
+}
+
+function drawLegPress(
+  ctx: CanvasRenderingContext2D,
+  m: BodyMetrics,
+  state: CharacterRenderState,
+  phase: number,
+  hasWrap: boolean
+): void {
+  const { weightRatio } = state;
+  const push = easeOutCubic(phase);
+  const sledDist = lerp(0, 56, push);
+  const footCenter: Vec2 = {
+    x: 42 + sledDist * 0.72,
+    y: -128 - sledDist * 0.62,
+  };
+
+  // Heavy commercial bolted 45° Leg Press structural frame & chrome guide rails!
+  drawSteelBeam(ctx, -138, -15, 272, 16, 5);
+  drawSteelBeam(ctx, 100, -188, 26, 176, 5, true);
+  drawBolt(ctx, 113, -172);
+  drawBolt(ctx, 113, -34);
+
+  // Twin parallel chrome guide rails with steel end stops
+  for (const rOff of [-10, 10]) {
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 11;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-6 + rOff * 0.6, -54 - rOff * 0.4);
+    ctx.lineTo(142 + rOff * 0.6, -232 - rOff * 0.4);
+    ctx.stroke();
+    ctx.strokeStyle = '#E2E8F0';
+    ctx.lineWidth = 4.8;
+    ctx.stroke();
+  }
+
+  // Reclined stitched teal backrest & contoured headrest
+  ctx.save();
+  ctx.translate(-74, -108);
+  ctx.rotate(-0.62);
+  drawVinylPad(ctx, -58, -14, 118, 24, 9, '#0D9488');
+  ctx.restore();
+
+  // Athlete reclined cleanly into the seat!
+  const hip: Vec2 = { x: -46, y: -76 };
+  const neckBase: Vec2 = { x: -94, y: -146 };
+  const safetyHandle: Vec2 = { x: -46, y: -92 };
+
+  // Back leg & arm pushing the exact footplate angle!
+  drawIKLeg(ctx, { x: hip.x - 4, y: hip.y - 4 }, { x: footCenter.x - 6, y: footCenter.y - 10 }, m, -1, 1, -0.62, false, 1.15);
+  const anchors = drawTorso(ctx, hip, neckBase, m, state, 'side', 0.15);
+  drawHeroHead(ctx, { x: neckBase.x - 16, y: neckBase.y - 22 }, -0.45, m, state, 'side');
+
+  // Gripping side safety handle with arm
+  drawIKArm(ctx, { x: neckBase.x + 8, y: neckBase.y + 8 }, safetyHandle, m, 1, 'grip', 0, hasWrap, true);
+
+  // Front leg driving explosively onto the sled plate!
+  const fLeg = drawIKLeg(ctx, hip, { x: footCenter.x - 2, y: footCenter.y + 4 }, m, -1, 1, -0.62, true, 1.15);
+
+  // Heavy sliding diamond-steel footplate with dynamic colored bumper plates
+  ctx.save();
+  ctx.translate(footCenter.x + 14, footCenter.y - 10);
+  ctx.rotate(-0.62);
+  ctx.fillStyle = '#1E293B';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 3.2;
+  ctx.beginPath();
+  ctx.roundRect(-50, -14, 100, 26, 6);
+  ctx.fill();
+  ctx.stroke();
+
+  const plateCount = Math.max(1, Math.min(4, 1 + Math.floor(weightRatio * 3.4)));
+  const pColors = ['#2E86DE', '#F24E3E', '#16B5A3', '#E5A100'];
+  for (let i = 0; i < plateCount; i++) {
+    ctx.fillStyle = pColors[i % pColors.length];
+    ctx.beginPath();
+    ctx.roundRect(-36 + i * 2, -26 - i * 11, 72 - i * 4, 11, 3);
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  if (push > 0.7) {
+    drawTensionLines(ctx, footCenter.x + 36, footCenter.y - 42, 0.72, -0.68, 3, (push - 0.7) * 3);
+  }
+
+  drawPumpHighlight(ctx, state.muscleGlow?.group, state.muscleGlow?.intensity ?? 0, {
+    chest: anchors.chestCenter,
+    lArm: neckBase,
+    rArm: neckBase,
+    core: { x: -64, y: -108 },
+    legs: fLeg.mid,
+  });
+}
+
+function drawHangingRaise(
+  ctx: CanvasRenderingContext2D,
+  m: BodyMetrics,
+  state: CharacterRenderState,
+  phase: number,
+  hasWrap: boolean
+): void {
+  const { time } = state;
+  const tuck = easeOutCubic(phase);
+  const sway = Math.sin(time * 2.2) * (1 - tuck * 0.6) * 0.03;
+
+  // Commercial bolted Captain's Chair / Power Tower
+  drawSteelBeam(ctx, -108, -15, 216, 16, 5);
+  drawSteelBeam(ctx, -82, -328, 18, 316, 4, true);
+  drawSteelBeam(ctx, 64, -328, 18, 316, 4, true);
+  drawSteelBeam(ctx, -100, -334, 200, 15, 6);
+  drawBolt(ctx, -73, -326);
+  drawBolt(ctx, 73, -326);
+
+  // Stitched dark lumbar back cushion & orange forearm dip pads
+  drawVinylPad(ctx, -32, -246, 36, 90, 9, '#334155');
+  drawVinylPad(ctx, -4, -198, 58, 18, 7, '#EA580C');
+
+  // Athlete suspended rigidly from dip pads, curling legs up into an L-sit tuck!
+  ctx.save();
+  ctx.translate(6, -198);
+  ctx.rotate(sway);
+
+  const neckBase: Vec2 = { x: 0, y: -18 };
+  const hip: Vec2 = { x: lerp(0, 6, tuck), y: lerp(64, 58, tuck) };
+  const footTarget: Vec2 = {
+    x: lerp(4, 72, tuck),
+    y: lerp(156, 62, tuck),
+  };
+
+  drawIKLeg(ctx, { x: hip.x - 4, y: hip.y }, { x: footTarget.x - 6, y: footTarget.y - 4 }, m, -1, 1, lerp(0.3, -0.1, tuck), false);
+  const anchors = drawTorso(ctx, hip, neckBase, m, state, 'side', tuck * 0.8);
+  drawHeroHead(ctx, { x: neckBase.x + 2, y: neckBase.y - 26 }, 0.08 + tuck * 0.12, m, state, 'side');
+  drawIKLeg(ctx, hip, footTarget, m, -1, 1, lerp(0.3, -0.1, tuck), true);
+
+  // Forearm resting squarely on the orange pad gripping the front post!
+  const arm = drawIKArm(ctx, { x: neckBase.x + 2, y: neckBase.y + 8 }, { x: 42, y: -4 }, m, 1, 'grip', 0, hasWrap, true);
+
+  if (tuck > 0.72) {
+    drawSparkle(ctx, hip.x + 28, hip.y - 28, 11, '#FFE066');
+  }
+
+  drawPumpHighlight(ctx, state.muscleGlow?.group, state.muscleGlow?.intensity ?? 0, {
+    chest: anchors.chestCenter,
+    lArm: arm.mid,
+    rArm: arm.mid,
+    core: { x: hip.x + 6, y: lerp(hip.y, neckBase.y, 0.45) },
+    legs: { x: lerp(hip.x, footTarget.x, 0.5), y: lerp(hip.y, footTarget.y, 0.5) },
+  });
+  ctx.restore();
+}
+
+function drawCrunchAbs(
+  ctx: CanvasRenderingContext2D,
+  m: BodyMetrics,
+  state: CharacterRenderState,
+  phase: number,
+  hasWrap: boolean
+): void {
+  const crunch = easeOutCubic(phase);
+
+  // Ribbed teal gym mat
+  ctx.fillStyle = '#16B5A3';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 3.2;
+  ctx.beginPath();
+  ctx.roundRect(-142, -16, 284, 20, 9);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#0D9488';
+  ctx.beginPath();
+  ctx.ellipse(-138, -6, 9, 10, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Hip pinned to mat; spine curls smoothly up toward bent knees!
+  const hip: Vec2 = { x: -4, y: -26 };
+  const spineAng = lerp(-Math.PI / 2 - 0.06, -Math.PI / 2 + 0.88, crunch);
+  const neckBase: Vec2 = {
+    x: hip.x + Math.sin(spineAng) * m.torsoLen,
+    y: hip.y - Math.cos(spineAng) * m.torsoLen,
+  };
+  const feet: Vec2 = { x: 96, y: -22 };
+
+  drawIKLeg(ctx, { x: hip.x - 4, y: hip.y }, { x: feet.x - 8, y: feet.y }, m, -1, 1, 0, false);
+  const anchors = drawTorso(ctx, hip, neckBase, m, state, 'side', crunch);
+  const headPos: Vec2 = {
+    x: neckBase.x + Math.sin(spineAng + 0.25) * 26,
+    y: neckBase.y - Math.cos(spineAng + 0.25) * 26,
+  };
+  drawHeroHead(ctx, headPos, spineAng + 0.35, m, state, 'side');
+  drawIKLeg(ctx, hip, feet, m, -1, 1, 0, true);
+
+  // Hands tucked cleanly behind head via IK!
+  const fArm = drawIKArm(
+    ctx,
+    { x: neckBase.x + 2, y: neckBase.y + 4 },
+    { x: headPos.x - 10, y: headPos.y - 6 },
+    m,
+    1,
+    'open',
+    spineAng,
+    hasWrap,
+    true
+  );
+
+  if (crunch > 0.72) {
+    drawSparkle(ctx, hip.x + 12, hip.y - 54, 12, '#FFE066');
+    drawTensionLines(ctx, headPos.x + 18, headPos.y - 16, 0.7, -0.7, 2, (crunch - 0.72) * 3);
+  }
+
+  drawPumpHighlight(ctx, state.muscleGlow?.group, state.muscleGlow?.intensity ?? 0, {
+    chest: anchors.chestCenter,
+    lArm: fArm.mid,
+    rArm: fArm.mid,
+    core: { x: lerp(hip.x, neckBase.x, 0.45), y: lerp(hip.y, neckBase.y, 0.45) },
+    legs: { x: 48, y: -56 },
+  });
+}
+
+function drawTreadmill(
+  ctx: CanvasRenderingContext2D,
+  m: BodyMetrics,
+  state: CharacterRenderState,
+  phase: number,
+  hasWrap: boolean
+): void {
+  const { weightRatio, time } = state;
+
+  // Deck base
+  ctx.fillStyle = '#334155';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 3.2;
+  ctx.beginPath();
+  ctx.moveTo(-124, -8);
+  ctx.lineTo(122, -8);
+  ctx.lineTo(110, -34);
+  ctx.lineTo(-114, -34);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.save();
+  ctx.clip();
+  const beltSpeed = lerp(240, 560, weightRatio);
+  const beltOffset = (time * beltSpeed) % 34;
+  ctx.strokeStyle = '#64748B';
+  ctx.lineWidth = 4;
+  for (let bx = -140; bx < 140; bx += 34) {
+    ctx.beginPath();
+    ctx.moveTo(bx - beltOffset, -34);
+    ctx.lineTo(bx - beltOffset - 12, -8);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  drawPulleyWheel(ctx, -108, -20, 9.5, -time * 13);
+  drawPulleyWheel(ctx, 108, -20, 9.5, -time * 13);
+
+  // Upright + handrail + live ECG LED console
+  ctx.fillStyle = '#475569';
+  ctx.beginPath();
+  ctx.moveTo(86, -30);
+  ctx.lineTo(114, -172);
+  ctx.lineTo(130, -170);
+  ctx.lineTo(102, -30);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 8;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(52, -132);
+  ctx.lineTo(108, -148);
+  ctx.stroke();
+  ctx.strokeStyle = '#CBD5E1';
+  ctx.lineWidth = 3.5;
+  ctx.stroke();
+
+  ctx.fillStyle = '#1E293B';
+  ctx.beginPath();
+  ctx.roundRect(80, -198, 64, 36, 7);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#0F766E';
+  ctx.fillRect(87, -190, 50, 18);
+  ctx.strokeStyle = '#5EEAD4';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (let ex = 0; ex <= 46; ex += 2) {
+    const ph = (ex * 0.22 + time * 8) % (Math.PI * 2);
+    const spike = ph > 2.6 && ph < 3.2 ? -6.5 : ph > 3.2 && ph < 3.6 ? 4 : 0;
+    const ey = -181 + spike;
+    if (ex === 0) ctx.moveTo(89 + ex, ey);
+    else ctx.lineTo(89 + ex, ey);
+  }
+  ctx.stroke();
+
+  // REAL articulated opposite-arm / opposite-leg sprint gait!
+  const cyc = phase * Math.PI * 2;
+  const bob = Math.abs(Math.sin(cyc)) * 12;
+  const hip: Vec2 = { x: -10, y: -140 - bob };
+  const neckBase: Vec2 = { x: 8, y: -140 - bob - m.torsoLen * 0.94 };
+
+  const footCycle = (ang: number): { pos: Vec2; shoeAng: number } => {
+    const sx = Math.cos(ang) * 44;
+    const lift = Math.max(0, Math.sin(ang)) * 32;
+    return {
+      pos: { x: -8 + sx, y: -42 - lift },
+      shoeAng: Math.sin(ang) > 0 ? 0.35 : -0.1,
+    };
+  };
+
+  const backFoot = footCycle(cyc + Math.PI);
+  const frontFoot = footCycle(cyc);
+
+  const armSwing = (ang: number): Vec2 => ({
+    x: neckBase.x + Math.sin(ang) * 34 + 6,
+    y: neckBase.y + 42 - Math.cos(ang) * 14,
+  });
+
+  // Back leg & back arm (knees drive forward -1, elbows bend back +1!)
+  drawIKLeg(ctx, hip, backFoot.pos, m, -1, 1, backFoot.shoeAng, false);
+  drawIKArm(ctx, { x: neckBase.x, y: neckBase.y + 8 }, armSwing(cyc), m, 1, 'fist', 0, hasWrap, false);
+
+  const anchors = drawTorso(ctx, hip, neckBase, m, state, 'side', 0.15);
+  drawHeroHead(ctx, { x: neckBase.x + 8, y: neckBase.y - 24 }, 0.16, m, state, 'side');
+
+  // Front leg & front arm pumping in natural opposite sync!
+  const fLeg = drawIKLeg(ctx, hip, frontFoot.pos, m, -1, 1, frontFoot.shoeAng, true);
+  const fArm = drawIKArm(ctx, { x: neckBase.x, y: neckBase.y + 10 }, armSwing(cyc + Math.PI), m, 1, 'fist', 0, hasWrap, true);
+
+  // Wind speed lines!
+  ctx.strokeStyle = 'rgba(255,255,255,0.82)';
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 4; i++) {
+    const ly = -215 + i * 44;
+    const lx = -96 - ((time * (380 + weightRatio * 180) + i * 62) % 92);
+    ctx.beginPath();
+    ctx.moveTo(lx, ly);
+    ctx.lineTo(lx - 36, ly);
+    ctx.stroke();
+  }
+
+  drawPumpHighlight(ctx, state.muscleGlow?.group, state.muscleGlow?.intensity ?? 0, {
+    chest: anchors.chestCenter,
+    lArm: fArm.mid,
+    rArm: fArm.mid,
+    core: { x: -2, y: -172 },
+    legs: fLeg.mid,
+  });
+}
+
+function drawStandingPose(
+  ctx: CanvasRenderingContext2D,
+  m: BodyMetrics,
+  state: CharacterRenderState,
+  hasWrap: boolean
+): void {
+  const { pose, time, stagePoseIndex, mood } = state;
+  const isFlex = pose === 'flex' || pose === 'stage_pose';
+  const isCeleb = pose === 'celebrate';
+  const isTired = pose === 'exhausted' || mood === 'tired';
+  const breath = Math.sin(time * (isTired ? 6.2 : 2.8));
+
+  const bounce = isCeleb ? -Math.abs(Math.sin(time * 9)) * 18 : 0;
+  const hipY = (isTired ? -114 : -126) + bounce;
+  const hip: Vec2 = { x: 0, y: hipY };
+  const neckBase: Vec2 = {
+    x: Math.sin(time * 1.8) * (isTired ? 5 : 1.5),
+    y: hipY - m.torsoLen * (isTired ? 0.9 : 1) + breath * 2.2,
+  };
+
+  // Athletic stance (knees softly outward, never crossed!)
+  const lLeg = drawIKLeg(ctx, { x: -m.hipHalfW * 0.56, y: hipY }, { x: -30, y: -11 + bounce }, m, 1, -1, 0, true);
+  const rLeg = drawIKLeg(ctx, { x: m.hipHalfW * 0.56, y: hipY }, { x: 30, y: -11 + bounce }, m, -1, 1, 0, true);
+
+  const anchors = drawTorso(ctx, hip, neckBase, m, state, 'front', isFlex ? 1 : 0.2);
+  drawHeroHead(ctx, anchors.headCenter, isTired ? 0.14 : Math.sin(time * 2) * 0.03, m, state, 'front');
+
+  const lSh = anchors.leftShoulder;
+  const rSh = anchors.rightShoulder;
+
+  let lHand: Vec2 = { x: lSh.x - 18, y: hipY - 4 };
+  let rHand: Vec2 = { x: rSh.x + 18, y: hipY - 4 };
+  let lBend: 1 | -1 = 1;
+  let rBend: 1 | -1 = -1;
+
+  if (isCeleb) {
+    lHand = { x: lSh.x - 36, y: lSh.y - 72 + Math.sin(time * 12) * 8 };
+    rHand = { x: rSh.x + 36, y: rSh.y - 72 + Math.cos(time * 12) * 8 };
+    lBend = -1;
+    rBend = 1;
+  } else if (isFlex) {
+    const mode = pose === 'stage_pose' ? stagePoseIndex % 3 : 0;
+    if (mode === 1) {
+      // High victory V-pose
+      lHand = { x: lSh.x - 42, y: lSh.y - 68 };
+      rHand = { x: rSh.x + 42, y: rSh.y - 68 };
+      lBend = -1;
+      rBend = 1;
+    } else if (mode === 2) {
+      // Most Muscular crab flex
+      lHand = { x: -16, y: hipY - 12 };
+      rHand = { x: 16, y: hipY - 12 };
+      lBend = 1;
+      rBend = -1;
+    } else {
+      // Classic Front Double Biceps! (elbows open wide left/right!)
+      lHand = { x: lSh.x - 28, y: lSh.y - 38 + Math.sin(time * 4) * 3 };
+      rHand = { x: rSh.x + 28, y: rSh.y - 38 + Math.sin(time * 4) * 3 };
+      lBend = -1;
+      rBend = 1;
+    }
+  } else if (isTired) {
+    lHand = { x: lLeg.mid.x, y: lLeg.mid.y - 6 };
+    rHand = { x: rLeg.mid.x, y: rLeg.mid.y - 6 };
+  }
+
+  const lArm = drawIKArm(ctx, lSh, lHand, m, lBend, 'fist', null, hasWrap, true);
+  const rArm = drawIKArm(ctx, rSh, rHand, m, rBend, 'fist', null, hasWrap, true);
+
+  if (isFlex || isCeleb || state.megaPump) {
+    const spPulse = 0.85 + Math.sin(time * 10) * 0.25;
+    drawSparkle(ctx, lArm.mid.x - 16, lArm.mid.y - 26, 12 * spPulse, '#FFE066');
+    drawSparkle(ctx, rArm.mid.x + 16, rArm.mid.y - 26, 13 * spPulse, '#FFFDF5');
+  }
+
+  if (isTired) {
+    for (let i = 0; i < 3; i++) {
+      const a = time * 4 + (i * Math.PI * 2) / 3;
+      drawSparkle(ctx, anchors.headCenter.x + Math.cos(a) * 32, anchors.headCenter.y - 34 + Math.sin(a) * 8, 7, '#FFE066');
+    }
+  }
+
+  drawPumpHighlight(ctx, state.muscleGlow?.group, state.muscleGlow?.intensity ?? 0, {
+    chest: anchors.chestCenter,
+    lArm: lArm.mid,
+    rArm: rArm.mid,
+    core: { x: 0, y: hipY - 36 },
+    legs: { x: 0, y: (lLeg.mid.y + rLeg.mid.y) * 0.5 },
+  });
 }
 
 export function drawCharacter(
@@ -631,915 +1874,137 @@ export function drawCharacter(
   scale: number,
   state: CharacterRenderState
 ): void {
-  const { time, overall, tier, pose, posePhase, mood, pump, megaPump, weightRatio, shakeAmount } =
-    state;
+  const { time, pose, posePhase, megaPump, shakeAmount } = state;
+  const m = getBodyMetrics(state);
+  const hasWrap = state.equipped.accessories.includes('wrist_wraps');
 
-  const isShirtless = state.equipped.top === 'shirtless';
-  const morph = resolveMorphLayers(
-    overall,
-    tier,
-    isShirtless,
-    pose,
-    posePhase,
-    state.stagePoseIndex
-  );
+  const jitterX = shakeAmount > 0 ? Math.sin(time * 74) * shakeAmount * 3.2 : 0;
+  const jitterY = shakeAmount > 0 ? Math.cos(time * 68) * shakeAmount * 1.4 : 0;
 
-  // Subtle cartoon vibration under heavy weight / exhaustion
-  const jitterX = shakeAmount > 0 ? Math.sin(time * 74) * shakeAmount * 4.5 : 0;
-  const jitterY = shakeAmount > 0 ? Math.cos(time * 68) * shakeAmount * 2.2 : 0;
+  // Natural living breathing subtly scaled by fatigue/sweat (faster heavy breaths when tired!)
+  const breathRate = lerp(2.2, 5.2, clamp(state.sweat, 0, 1));
+  const breathAmp = pose === 'treadmill' ? 0.008 : lerp(0.01, 0.022, clamp(state.sweat, 0, 1));
+  const breath = Math.sin(time * breathRate) * breathAmp;
 
-  // Continuous micro-growth inside EVERY stage + live Pump swell!
-  // Every single rep subtly widens the frame and builds momentum toward the next stage!
-  const overallGrowth = clamp(overall / 100, 0, 1);
-  const microWidth = morph.stageProgress * 0.052;
-  const microHeight = overallGrowth * 0.032;
-  const pumpSwell = megaPump ? 0.06 : (pump / 100) * 0.032;
-  const breath = Math.sin(time * (mood === 'tired' ? 6.2 : 2.9));
-  const breathScaleY = 1 + breath * (mood === 'tired' ? 0.018 : 0.009);
-  const breathScaleX = 1 - breath * (mood === 'tired' ? 0.012 : 0.005);
+  const sx = clamp(state.squashX || 1, 0.82, 1.24) * (1 - breath * 0.45);
+  const sy = clamp(state.squashY || 1, 0.82, 1.24) * (1 + breath);
 
   ctx.save();
   ctx.translate(x + jitterX, groundY + jitterY);
-  ctx.scale(scale * (state.facing ?? 1), scale);
+  ctx.scale(scale * (state.facing ?? 1) * sx, scale * sy);
 
-  // --- MEGA PUMP GOLDEN AURA BEHIND CHARACTER ---
-  if (megaPump) {
-    const pulse = 1 + Math.sin(time * 12) * 0.07;
+  // Warm soft rim glow rising with muscle pump even before Mega Pump!
+  if (!megaPump && state.pump > 25) {
+    const pRatio = clamp((state.pump - 25) / 75, 0, 1);
     ctx.save();
-    ctx.translate(0, -155);
+    ctx.globalCompositeOperation = 'lighter';
+    const rGrad = ctx.createRadialGradient(0, -145, 20, 0, -145, 138);
+    rGrad.addColorStop(0, `rgba(255, 208, 92, ${pRatio * 0.16})`);
+    rGrad.addColorStop(1, 'rgba(255, 160, 60, 0)');
+    ctx.fillStyle = rGrad;
+    ctx.beginPath();
+    ctx.arc(0, -145, 138, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Mega Pump golden aura behind the articulated hero!
+  if (megaPump) {
+    const pulse = 1 + Math.sin(time * 12) * 0.08;
+    ctx.save();
+    ctx.translate(0, -148);
     ctx.scale(pulse, pulse);
-    const grad = ctx.createRadialGradient(0, 0, 24, 0, 0, 174);
-    grad.addColorStop(0, 'rgba(247, 184, 1, 0.56)');
+    const grad = ctx.createRadialGradient(0, 0, 22, 0, 0, 178);
+    grad.addColorStop(0, 'rgba(247, 184, 1, 0.54)');
     grad.addColorStop(0.55, 'rgba(242, 78, 62, 0.24)');
     grad.addColorStop(1, 'rgba(247, 184, 1, 0)');
     ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.arc(0, 0, 174, 0, Math.PI * 2);
+    ctx.arc(0, 0, 178, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.strokeStyle = 'rgba(255, 224, 102, 0.88)';
     ctx.lineWidth = 3.5;
     for (let i = 0; i < 8; i++) {
       const ang = (i / 8) * Math.PI * 2 + time * 1.4;
-      const r1 = 96 + Math.sin(time * 14 + i) * 10;
-      const r2 = 152 + Math.cos(time * 10 + i) * 14;
       ctx.beginPath();
-      ctx.moveTo(Math.cos(ang) * r1, Math.sin(ang) * r1);
-      ctx.lineTo(Math.cos(ang) * r2, Math.sin(ang) * r2);
+      ctx.moveTo(Math.cos(ang) * 96, Math.sin(ang) * 96);
+      ctx.lineTo(Math.cos(ang) * 150, Math.sin(ang) * 150);
       ctx.stroke();
     }
     ctx.restore();
   }
 
-  // Ground contact shadow grows smoothly with overall muscle mass
-  ctx.fillStyle = 'rgba(24, 28, 38, 0.25)';
+  // Ground contact shadow scaled cleanly to each station!
+  const shadowRx =
+    pose === 'abs' || pose === 'bench' || pose === 'db_bench' || pose === 'leg_press'
+      ? 124
+      : pose === 'treadmill'
+      ? 120
+      : lerp(54, 92, m.overallG);
+  ctx.fillStyle = 'rgba(24, 28, 38, 0.26)';
   ctx.beginPath();
-  ctx.ellipse(
-    0,
-    4,
-    pose === 'abs' ? 112 : lerp(52, 96, overallGrowth),
-    12,
-    0,
-    0,
-    Math.PI * 2
-  );
+  ctx.ellipse(0, 3, shadowRx, 11.5, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  const targetH = 308 * (1 + microHeight);
-
-  const easedPhase = easeInOutSine(posePhase);
-  const driveEnergy = clamp((posePhase - 0.15) * 1.4, 0, 1);
-  const cableVib = weightRatio >= 0.55 && posePhase > 0.35 ? Math.sin(time * 68) * weightRatio * 1.4 : 0;
-
-  if (pose === 'cable_push') {
-    // --- CABLE TRICEP PUSHDOWN TOWER ---
-    const towerX = 112;
-    const selectedPlates = Math.max(2, Math.min(8, 2 + Math.round(weightRatio * 6)));
-    const liftPx = lerp(0, 62, easedPhase);
-    const barY = lerp(-210, -108, easedPhase);
-    const pulleySpin = easedPhase * Math.PI * 2.4;
-
-    // Heavy grounded base feet + bolted uprights
-    ctx.fillStyle = '#334155';
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 3.2;
-    ctx.beginPath();
-    ctx.roundRect(towerX - 46, -14, 92, 16, 5);
-    ctx.roundRect(towerX - 28, -328, 12, 316, 3);
-    ctx.roundRect(towerX + 16, -328, 12, 316, 3);
-    ctx.fill();
-    ctx.stroke();
-
-    drawWeightStack(ctx, towerX, -14, 48, 8, liftPx, selectedPlates);
-
-    // Overhead cantilever boom with diagonal gusset brace
-    ctx.fillStyle = '#475569';
-    ctx.beginPath();
-    ctx.roundRect(-10, -334, towerX + 46, 16, 5);
-    ctx.fill();
-    ctx.stroke();
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 7;
-    ctx.beginPath();
-    ctx.moveTo(towerX - 22, -288);
-    ctx.lineTo(towerX - 58, -320);
-    ctx.stroke();
-    ctx.strokeStyle = '#64748B';
-    ctx.lineWidth = 3;
-    ctx.stroke();
-
-    // Hero stands with athletic slight forward hinge pushing triceps straight down
-    ctx.save();
-    ctx.rotate(lerp(0.015, 0.055, easedPhase));
-    const sx = state.squashX * (1 + pumpSwell + microWidth + easedPhase * 0.02);
-    const sy = state.squashY * breathScaleY * lerp(1, 0.955, easedPhase);
-    const dims = drawMorphCharacter(ctx, morph.layers, targetH, sx, sy, 0);
-    drawEffortFlushAndSweat(ctx, dims.h, state.flush, state.sweat, time);
-    if (state.muscleGlow) {
-      drawMusclePumpGlow(ctx, state.muscleGlow.group, state.muscleGlow.intensity, dims.h, overall);
-    }
-    drawOverlayAccessories(ctx, morph.primaryKey, dims.h, state);
-    ctx.restore();
-
-    // Taut steel cable (micro-vibrates under heavy weight!) + spinning pulleys
-    ctx.strokeStyle = '#1E293B';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(towerX, -120 - liftPx);
-    ctx.lineTo(towerX, -326);
-    ctx.lineTo(0, -326);
-    ctx.lineTo(cableVib, barY - 2);
-    ctx.stroke();
-    drawPulleyWheel(ctx, towerX, -326, 10, pulleySpin);
-    drawPulleyWheel(ctx, 0, -326, 10, pulleySpin);
-
-    // Chrome V-bar attachment + crimson rubber grips + realistic gripping hands!
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 9.5;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(-42, barY + 13);
-    ctx.lineTo(0, barY - 2);
-    ctx.lineTo(42, barY + 13);
-    ctx.stroke();
-    ctx.strokeStyle = '#CBD5E1';
-    ctx.lineWidth = 4.5;
-    ctx.stroke();
-    ctx.strokeStyle = '#E11D48';
-    ctx.lineWidth = 6.5;
-    ctx.beginPath();
-    ctx.moveTo(-42, barY + 13);
-    ctx.lineTo(-22, barY + 6);
-    ctx.moveTo(22, barY + 6);
-    ctx.lineTo(42, barY + 13);
-    ctx.stroke();
-    drawGripHand(ctx, -30, barY + 9, -0.34, 0.95);
-    drawGripHand(ctx, 30, barY + 9, 0.34, 0.95);
-    drawPulleyWheel(ctx, 0, barY - 2, 5, -pulleySpin);
-
-    if (easedPhase > 0.65) {
-      drawTensionLines(ctx, 0, barY + 24, 0, 1, 3, (easedPhase - 0.65) * 2.5, 'rgba(255,224,102,0.85)');
-    }
-  } else if (pose === 'pec_fly') {
-    // --- PEC DECK / CABLE CHEST FLY MACHINE ---
-    const selectedPlates = Math.max(2, Math.min(8, 2 + Math.round(weightRatio * 6)));
-    const liftPx = lerp(0, 56, easedPhase);
-    const pulleySpin = easedPhase * Math.PI * 2.1;
-
-    // Rear central frame column + weight stack
-    ctx.fillStyle = '#334155';
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 3.2;
-    ctx.beginPath();
-    ctx.roundRect(-84, -14, 168, 16, 5);
-    ctx.roundRect(-36, -304, 72, 16, 5);
-    ctx.roundRect(-14, -296, 28, 284, 5);
-    ctx.fill();
-    ctx.stroke();
-
-    drawWeightStack(ctx, 98, -14, 40, 8, liftPx, selectedPlates);
-    ctx.fillStyle = '#475569';
-    ctx.beginPath();
-    ctx.roundRect(74, -296, 48, 12, 4);
-    ctx.fill();
-    ctx.stroke();
-
-    // Overhead cable routing between central cams and weight stack
-    ctx.strokeStyle = '#1E293B';
-    ctx.lineWidth = 2.8;
-    ctx.beginPath();
-    ctx.moveTo(98, -110 - liftPx);
-    ctx.lineTo(98, -288);
-    ctx.lineTo(-24, -288);
-    ctx.stroke();
-    drawPulleyWheel(ctx, 98, -288, 9, pulleySpin);
-
-    // Blue padded backrest & seat with subtle stitched trim highlight
-    ctx.fillStyle = '#0284C7';
-    ctx.beginPath();
-    ctx.roundRect(-24, -210, 48, 138, 10);
-    ctx.roundRect(-38, -86, 76, 22, 8);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,255,0.22)';
-    ctx.fillRect(-16, -200, 10, 118);
-
-    // Hero centered against the backrest with subtle chest squeeze expansion!
-    ctx.save();
-    const sx = state.squashX * (1 + pumpSwell + microWidth + easedPhase * 0.032);
-    const sy = state.squashY * breathScaleY * lerp(1, 1.015, easedPhase);
-    const dims = drawMorphCharacter(ctx, morph.layers, targetH * 0.94, sx, sy, -8);
-    drawEffortFlushAndSweat(ctx, dims.h, state.flush, state.sweat, time);
-    if (state.muscleGlow) {
-      drawMusclePumpGlow(ctx, state.muscleGlow.group, state.muscleGlow.intensity, dims.h, overall);
-    }
-    drawOverlayAccessories(ctx, morph.primaryKey, dims.h, state);
-    ctx.restore();
-
-    // Overhead pivot cams & dual curved swinging iron fly arms with realistic arc & hands!
-    const armSpread = lerp(112, 24, easedPhase);
-    for (const side of [-1, 1]) {
-      const handY = lerp(-158, -166, easedPhase);
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 11.5;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(side * 24, -288);
-      ctx.quadraticCurveTo(side * (armSpread + 28), -230, side * armSpread, handY);
-      ctx.stroke();
-      ctx.strokeStyle = '#94A3B8';
-      ctx.lineWidth = 5;
-      ctx.stroke();
-
-      // Padded forearm grip roller with seam highlight
-      ctx.fillStyle = '#F7B801';
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 2.6;
-      ctx.beginPath();
-      ctx.roundRect(side * armSpread - 9.5, handY - 38, 19, 64, 8);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = 'rgba(255,255,255,0.34)';
-      ctx.fillRect(side * armSpread - 4, handY - 30, 4, 48);
-
-      // Athlete gripping handles wrapping around each arm!
-      drawGripHand(ctx, side * (armSpread - 6), handY + 12, side * 0.1, 0.94);
-    }
-    drawPulleyWheel(ctx, -24, -288, 8.5, -pulleySpin);
-    drawPulleyWheel(ctx, 24, -288, 8.5, pulleySpin);
-
-    if (easedPhase > 0.78) {
-      drawSparkle(ctx, 0, -178, 13, '#FFE066');
-      drawTensionLines(ctx, 0, -172, 0, -1, 2, (easedPhase - 0.78) * 4, '#FFE066');
-    }
-  } else if (pose === 'lat_pulldown') {
-    // --- WIDE-GRIP LAT PULLDOWN MACHINE ---
-    const towerX = -114;
-    const selectedPlates = Math.max(2, Math.min(8, 2 + Math.round(weightRatio * 6)));
-    const liftPx = lerp(0, 68, easedPhase);
-    const barY = lerp(-300, -192, easedPhase);
-    const pulleySpin = easedPhase * Math.PI * 2.5;
-
-    ctx.fillStyle = '#334155';
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 3.2;
-    ctx.beginPath();
-    ctx.roundRect(towerX - 42, -14, 84, 16, 5);
-    ctx.roundRect(towerX - 24, -334, 12, 322, 3);
-    ctx.roundRect(towerX + 12, -334, 12, 322, 3);
-    ctx.fill();
-    ctx.stroke();
-
-    drawWeightStack(ctx, towerX, -14, 46, 8, liftPx, selectedPlates);
-
-    // Overhead boom + diagonal brace
-    ctx.fillStyle = '#475569';
-    ctx.beginPath();
-    ctx.roundRect(towerX - 30, -340, 162, 15, 5);
-    ctx.fill();
-    ctx.stroke();
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 7;
-    ctx.beginPath();
-    ctx.moveTo(towerX + 20, -290);
-    ctx.lineTo(towerX + 56, -326);
-    ctx.stroke();
-    ctx.strokeStyle = '#64748B';
-    ctx.lineWidth = 3;
-    ctx.stroke();
-
-    // Indigo padded bench seat
-    ctx.fillStyle = '#6366F1';
-    ctx.beginPath();
-    ctx.roundRect(-42, -84, 84, 20, 7);
-    ctx.fill();
-    ctx.stroke();
-
-    // Hero seated with natural slight lean-back on peak pull!
-    ctx.save();
-    ctx.rotate(lerp(0.0, -0.09, easedPhase));
-    const sx = state.squashX * (1 + pumpSwell + microWidth + easedPhase * 0.025);
-    const sy = state.squashY * breathScaleY * lerp(1, 0.955, easedPhase);
-    const dims = drawMorphCharacter(ctx, morph.layers, targetH * 0.94, sx, sy, -8);
-    drawEffortFlushAndSweat(ctx, dims.h, state.flush, state.sweat, time);
-    if (state.muscleGlow) {
-      drawMusclePumpGlow(ctx, state.muscleGlow.group, state.muscleGlow.intensity, dims.h, overall);
-    }
-    drawOverlayAccessories(ctx, morph.primaryKey, dims.h, state);
-    ctx.restore();
-
-    // Red foam thigh rollers locking legs down!
-    ctx.fillStyle = '#F24E3E';
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.roundRect(-44, -108, 34, 16, 7);
-    ctx.roundRect(10, -108, 34, 16, 7);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,255,0.28)';
-    ctx.fillRect(-38, -105, 22, 4);
-    ctx.fillRect(16, -105, 22, 4);
-
-    // Cable + spinning pulley wheels + chrome carabiner clip
-    ctx.strokeStyle = '#1E293B';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(towerX, -110 - liftPx);
-    ctx.lineTo(towerX, -332);
-    ctx.lineTo(0, -332);
-    ctx.lineTo(cableVib, barY - 4);
-    ctx.stroke();
-    drawPulleyWheel(ctx, towerX, -332, 9.5, pulleySpin);
-    drawPulleyWheel(ctx, 0, -332, 9.5, pulleySpin);
-
-    // Wide bent-end steel lat bar + black knurled grips + athlete hands!
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 10;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(-102, barY + 22);
-    ctx.lineTo(-68, barY);
-    ctx.lineTo(68, barY);
-    ctx.lineTo(102, barY + 22);
-    ctx.stroke();
-    ctx.strokeStyle = '#CBD5E1';
-    ctx.lineWidth = 4.8;
-    ctx.stroke();
-    ctx.strokeStyle = '#1B1F2A';
-    ctx.lineWidth = 7;
-    ctx.beginPath();
-    ctx.moveTo(-100, barY + 20);
-    ctx.lineTo(-78, barY + 6);
-    ctx.moveTo(78, barY + 6);
-    ctx.lineTo(100, barY + 20);
-    ctx.stroke();
-    drawGripHand(ctx, -84, barY + 10, -0.52, 0.96);
-    drawGripHand(ctx, 84, barY + 10, 0.52, 0.96);
-  } else if (pose === 'leg_press') {
-    // --- 45° INDUSTRIAL LEG PRESS SLED ---
-    const slide = lerp(0, 68, easeOutCubic(posePhase));
-    const sledX = 56 + slide * 0.72;
-    const sledY = -126 - slide * 0.62;
-
-    // Structural frame + rubber stabilizer feet
-    ctx.fillStyle = '#334155';
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 3.2;
-    ctx.beginPath();
-    ctx.roundRect(-132, -14, 264, 16, 5);
-    ctx.roundRect(102, -172, 22, 160, 5);
-    ctx.fill();
-    ctx.stroke();
-
-    // Twin parallel chrome guide rails with upper bumper stops!
-    for (const rOff of [-10, 10]) {
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 11;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(-18 + rOff * 0.6, -56 - rOff * 0.4);
-      ctx.lineTo(132 + rOff * 0.6, -238 - rOff * 0.4);
-      ctx.stroke();
-      ctx.strokeStyle = '#CBD5E1';
-      ctx.lineWidth = 5;
-      ctx.stroke();
-    }
-    // Red safety lock handle
-    ctx.strokeStyle = '#F24E3E';
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.moveTo(18, -72);
-    ctx.lineTo(easedPhase > 0.2 ? 32 : 4, -96);
-    ctx.stroke();
-
-    // Angled teal backrest & seat cushion with grab handles
-    ctx.save();
-    ctx.translate(-56, -86);
-    ctx.rotate(-0.42);
-    ctx.fillStyle = '#0D9488';
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.roundRect(-62, -14, 118, 22, 8);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,255,0.22)';
-    ctx.fillRect(-52, -10, 96, 6);
-    ctx.restore();
-
-    // Hero braced into the angled seat driving explosively upward
-    ctx.save();
-    ctx.translate(-34 + easedPhase * 4, -8 - easedPhase * 3);
-    ctx.rotate(-0.2 + easedPhase * 0.09);
-    const sx = state.squashX * (1 + pumpSwell + microWidth);
-    const sy = state.squashY * lerp(0.91, 1.01, easedPhase);
-    const dims = drawMorphCharacter(ctx, morph.layers, targetH * 0.88, sx, sy, 0);
-    drawEffortFlushAndSweat(ctx, dims.h, state.flush, state.sweat, time);
-    if (state.muscleGlow) {
-      drawMusclePumpGlow(ctx, state.muscleGlow.group, state.muscleGlow.intensity, dims.h, overall);
-    }
-    drawOverlayAccessories(ctx, morph.primaryKey, dims.h, state);
-    ctx.restore();
-
-    // Sliding diamond-steel footplate with bearing carriage + dynamic bumper plates!
-    ctx.save();
-    ctx.translate(sledX, sledY);
-    ctx.rotate(-0.62);
-    ctx.fillStyle = '#475569';
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.roundRect(-24, 10, 48, 12, 4);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#1E293B';
-    ctx.lineWidth = 3.2;
-    ctx.beginPath();
-    ctx.roundRect(-50, -14, 100, 26, 6);
-    ctx.fill();
-    ctx.stroke();
-
-    // Grip tread stripes
-    ctx.strokeStyle = '#64748B';
-    ctx.lineWidth = 3;
-    for (let tx = -38; tx <= 38; tx += 12) {
-      ctx.beginPath();
-      ctx.moveTo(tx, -8);
-      ctx.lineTo(tx + 4, 6);
-      ctx.stroke();
-    }
-
-    // Dynamic bumper plates loaded onto the sled horns
-    const plateCount = Math.max(1, Math.min(4, 1 + Math.floor(weightRatio * 3.4)));
-    const pColors = ['#2E86DE', '#F24E3E', '#16B5A3', '#E5A100'];
-    for (let i = 0; i < plateCount; i++) {
-      ctx.fillStyle = pColors[i % pColors.length];
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 2.6;
-      ctx.beginPath();
-      ctx.roundRect(-36 + i * 2, -26 - i * 11, 72 - i * 4, 11, 3);
-      ctx.fill();
-      ctx.stroke();
-    }
-    ctx.restore();
-
-    if (easedPhase > 0.65) {
-      drawTensionLines(ctx, sledX + 26, sledY - 26, 0.72, -0.68, 3, (easedPhase - 0.65) * 2.6, '#FFE066');
-    }
-  } else if (pose === 'hanging_raise') {
-    // --- POWER TOWER / HANGING LEG RAISE & DIP STATION ---
-    const liftY = lerp(0, -38, easeOutCubic(posePhase));
-    const sway = Math.sin(time * 2.2) * (1 - easedPhase * 0.6) * 0.025;
-
-    ctx.fillStyle = '#334155';
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 3.2;
-    ctx.beginPath();
-    ctx.roundRect(-108, -14, 216, 16, 5);
-    ctx.roundRect(-84, -334, 16, 322, 5);
-    ctx.roundRect(68, -334, 16, 322, 5);
-    ctx.fill();
-    ctx.stroke();
-
-    // Gusset brackets at base
-    ctx.fillStyle = '#475569';
-    ctx.beginPath();
-    ctx.moveTo(-84, -14);
-    ctx.lineTo(-106, -14);
-    ctx.lineTo(-84, -42);
-    ctx.closePath();
-    ctx.moveTo(84, -14);
-    ctx.lineTo(106, -14);
-    ctx.lineTo(84, -42);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Overhead pull-up bar with orange knurled grips
-    ctx.fillStyle = '#475569';
-    ctx.beginPath();
-    ctx.roundRect(-104, -338, 208, 14, 6);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#EA580C';
-    ctx.beginPath();
-    ctx.roundRect(-94, -340, 32, 18, 5);
-    ctx.roundRect(62, -340, 32, 18, 5);
-    ctx.fill();
-    ctx.stroke();
-
-    // Contoured lumbar back cushion
-    ctx.fillStyle = '#1E293B';
-    ctx.beginPath();
-    ctx.roundRect(-36, -220, 72, 78, 10);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,255,0.1)';
-    ctx.fillRect(-26, -210, 12, 58);
-
-    // Hero suspended with realistic pelvic tuck lift & subtle pendulum sway!
-    ctx.save();
-    ctx.translate(0, -34 + liftY);
-    ctx.rotate(sway);
-    const sx = state.squashX * (1 + pumpSwell + microWidth);
-    const sy = state.squashY * lerp(1, 0.89, easedPhase);
-    const dims = drawMorphCharacter(ctx, morph.layers, targetH * 0.9, sx, sy, 0);
-    drawEffortFlushAndSweat(ctx, dims.h, state.flush, state.sweat, time);
-    if (state.muscleGlow) {
-      drawMusclePumpGlow(ctx, state.muscleGlow.group, state.muscleGlow.intensity, dims.h, overall);
-    }
-    drawOverlayAccessories(ctx, morph.primaryKey, dims.h, state);
-    ctx.restore();
-
-    // Orange forearm dip pads + athlete grip hands!
-    ctx.fillStyle = '#EA580C';
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 2.8;
-    ctx.beginPath();
-    ctx.roundRect(-92, -182, 44, 16, 6);
-    ctx.roundRect(48, -182, 44, 16, 6);
-    ctx.fill();
-    ctx.stroke();
-    drawGripHand(ctx, -64, -182, 0.05, 0.92);
-    drawGripHand(ctx, 64, -182, -0.05, 0.92);
-
-    if (easedPhase > 0.72) {
-      drawSparkle(ctx, -46, -186, 11, '#FFE066');
-      drawSparkle(ctx, 48, -162, 10, '#FFFDF5');
-    }
-  } else if (pose === 'bench') {
-    // --- BENCH PRESS RACK WITH J-HOOKS, SAFETY ARMS & SPOTTER BARBELL ---
-    ctx.fillStyle = '#334155';
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 3.2;
-    // Wide base feet + bench legs
-    ctx.beginPath();
-    ctx.roundRect(-102, -12, 204, 12, 4);
-    ctx.roundRect(-92, -50, 18, 42, 4);
-    ctx.roundRect(74, -50, 18, 42, 4);
-    ctx.fill();
-    ctx.stroke();
-
-    // Twin vertical squat/bench uprights with height pin holes
-    ctx.fillStyle = '#475569';
-    ctx.beginPath();
-    ctx.roundRect(-48, -242, 14, 232, 4);
-    ctx.roundRect(34, -242, 14, 232, 4);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#1E293B';
-    for (let hy = -224; hy <= -120; hy += 22) {
-      ctx.beginPath();
-      ctx.arc(-41, hy, 2.2, 0, Math.PI * 2);
-      ctx.arc(41, hy, 2.2, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    // Red J-hooks cradling bar
-    ctx.fillStyle = '#F24E3E';
-    ctx.beginPath();
-    ctx.roundRect(-50, -186, 18, 9, 3);
-    ctx.roundRect(32, -186, 18, 9, 3);
-    ctx.fill();
-    ctx.stroke();
-
-    // Padded blue Olympic bench with vinyl highlight
-    ctx.fillStyle = '#2E86DE';
-    ctx.beginPath();
-    ctx.roundRect(-114, -58, 228, 24, 8);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,255,0.24)';
-    ctx.fillRect(-102, -54, 204, 6);
-
-    // Hero driving chest up smoothly with press
-    ctx.save();
-    const sx = state.squashX * (1 + pumpSwell + microWidth + easedPhase * 0.025);
-    const sy = state.squashY * breathScaleY * lerp(0.985, 1.02, easedPhase);
-    const dims = drawMorphCharacter(ctx, morph.layers, targetH * 0.92, sx, sy, -6);
-    drawEffortFlushAndSweat(ctx, dims.h, state.flush, state.sweat, time);
-    if (state.muscleGlow) {
-      drawMusclePumpGlow(ctx, state.muscleGlow.group, state.muscleGlow.intensity, dims.h, overall);
-    }
-    drawOverlayAccessories(ctx, morph.primaryKey, dims.h, state);
-    ctx.restore();
-
-    const barY = lerp(-136, -258, easeOutCubic(posePhase));
-    const barAngle = shakeAmount * Math.sin(time * 40) * 0.045;
-    drawBarbell(ctx, 0, barY, 146, barAngle, weightRatio);
-    // Gripping hands wrapping the knurled barbell!
-    drawGripHand(ctx, -56, barY, barAngle, 0.98);
-    drawGripHand(ctx, 56, barY, barAngle, 0.98);
-
-    if (easedPhase > 0.68) {
-      drawTensionLines(ctx, 0, barY - 22, 0, -1, 3, (easedPhase - 0.68) * 2.8, 'rgba(255,224,102,0.88)');
-    }
-  } else if (pose === 'abs') {
-    // --- CRUNCH BLITZ ON RIBBED GYM MAT ---
-    ctx.fillStyle = '#16B5A3';
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 3.2;
-    ctx.beginPath();
-    ctx.roundRect(-142, -14, 284, 20, 9);
-    ctx.fill();
-    ctx.stroke();
-    // Rolled mat end cylinder + glossy highlight
-    ctx.fillStyle = '#0D9488';
-    ctx.beginPath();
-    ctx.ellipse(-138, -4, 9, 10, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,255,0.22)';
-    ctx.fillRect(-124, -10, 248, 5);
-
-    ctx.save();
-    ctx.translate(0, -10);
-    ctx.rotate(lerp(-0.22, 0.16, easeOutCubic(posePhase)));
-    const sx = state.squashX * (1 + easedPhase * 0.045 + microWidth + pumpSwell * 0.6);
-    const sy = state.squashY * lerp(0.93, 1.03, easedPhase);
-    const dims = drawMorphCharacter(ctx, morph.layers, targetH * 0.92, sx, sy, 0);
-    drawEffortFlushAndSweat(ctx, dims.h, state.flush, state.sweat, time);
-    if (state.muscleGlow) {
-      drawMusclePumpGlow(ctx, state.muscleGlow.group, state.muscleGlow.intensity, dims.h, overall);
-    }
-    drawOverlayAccessories(ctx, morph.primaryKey, dims.h, state);
-    ctx.restore();
-
-    if (easedPhase > 0.72) {
-      drawSparkle(ctx, -46, -155, 12, '#FFE066');
-      drawSparkle(ctx, 48, -140, 10, '#FFFDF5');
-      drawTensionLines(ctx, 22, -198, 0.6, -0.8, 2, (easedPhase - 0.72) * 3, '#FFE066');
-    }
-  } else if (pose === 'treadmill') {
-    // --- TURBO TREADMILL SPRINT (detailed deck, rollers & live LED pulse console!) ---
-    ctx.fillStyle = '#334155';
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 3.2;
-    ctx.beginPath();
-    ctx.moveTo(-120, -8);
-    ctx.lineTo(118, -8);
-    ctx.lineTo(106, -34);
-    ctx.lineTo(-110, -34);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.save();
-    ctx.clip();
-    const beltSpeed = lerp(220, 520, weightRatio);
-    const beltOffset = (time * beltSpeed) % 34;
-    ctx.strokeStyle = '#64748B';
-    ctx.lineWidth = 4;
-    for (let bx = -140; bx < 140; bx += 34) {
-      ctx.beginPath();
-      ctx.moveTo(bx - beltOffset, -34);
-      ctx.lineTo(bx - beltOffset - 12, -8);
-      ctx.stroke();
-    }
-    ctx.restore();
-
-    // Front & rear rotating steel belt rollers
-    drawPulleyWheel(ctx, -104, -20, 9.5, -time * 12);
-    drawPulleyWheel(ctx, 104, -20, 9.5, -time * 12);
-
-    // Side upright handrail + console arm
-    ctx.fillStyle = '#475569';
-    ctx.beginPath();
-    ctx.moveTo(86, -30);
-    ctx.lineTo(112, -164);
-    ctx.lineTo(128, -162);
-    ctx.lineTo(102, -30);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    // Chrome handrail bar
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 8;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(46, -124);
-    ctx.lineTo(104, -142);
-    ctx.stroke();
-    ctx.strokeStyle = '#CBD5E1';
-    ctx.lineWidth = 3.5;
-    ctx.stroke();
-
-    // LED Console with animated heart-rate ECG line!
-    ctx.fillStyle = '#1E293B';
-    ctx.beginPath();
-    ctx.roundRect(78, -190, 64, 36, 7);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#0F766E';
-    ctx.fillRect(85, -182, 50, 18);
-    ctx.strokeStyle = '#5EEAD4';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    for (let ex = 0; ex <= 46; ex += 2) {
-      const ph = ((ex * 0.22 + time * 8) % (Math.PI * 2));
-      const spike = ph > 2.6 && ph < 3.2 ? -6.5 : ph > 3.2 && ph < 3.6 ? 4 : 0;
-      const ey = -173 + spike;
-      if (ex === 0) ctx.moveTo(87 + ex, ey);
-      else ctx.lineTo(87 + ex, ey);
-    }
-    ctx.stroke();
-
-    const strideCycle = posePhase * Math.PI * 2;
-    const bob = Math.abs(Math.sin(strideCycle)) * 18;
-    const tilt = Math.sin(strideCycle) * 0.05 + 0.055;
-    ctx.save();
-    ctx.translate(-8 + Math.cos(strideCycle) * 4, -26 - bob);
-    ctx.rotate(tilt);
-    const dims = drawMorphCharacter(
-      ctx,
-      morph.layers,
-      targetH * 0.9,
-      state.squashX * (1 + microWidth * 0.6),
-      state.squashY,
-      0
-    );
-    drawEffortFlushAndSweat(ctx, dims.h, state.flush, state.sweat, time);
-    if (state.muscleGlow) {
-      drawMusclePumpGlow(ctx, state.muscleGlow.group, state.muscleGlow.intensity, dims.h, overall);
-    }
-    drawOverlayAccessories(ctx, morph.primaryKey, dims.h, state);
-    ctx.restore();
-
-    // Dynamic wind streak speed lines
-    ctx.strokeStyle = 'rgba(255,255,255,0.8)';
-    ctx.lineWidth = 3;
-    ctx.lineCap = 'round';
-    for (let i = 0; i < 5; i++) {
-      const ly = -220 + i * 42;
-      const lx = -96 - ((time * (380 + weightRatio * 180) + i * 62) % 96);
-      ctx.beginPath();
-      ctx.moveTo(lx, ly);
-      ctx.lineTo(lx - 38, ly);
-      ctx.stroke();
-    }
-  } else {
-    // --- STANDING / CURLS / SQUAT / FLEX / CELEBRATE / EXHAUSTED / STAGE POSE ---
-    const isSquat = pose === 'squat';
-    const isCurls = pose === 'curls';
-    const isFlex = pose === 'flex' || pose === 'stage_pose';
-    const isCeleb = pose === 'celebrate';
-    const isTired = pose === 'exhausted';
-
-    // Real Olympic squat rack uprights framing Power Squats!
-    if (isSquat) {
-      ctx.fillStyle = '#475569';
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 3.2;
-      ctx.beginPath();
-      ctx.roundRect(-108, -14, 216, 16, 5);
-      ctx.roundRect(-94, -278, 16, 266, 4);
-      ctx.roundRect(78, -278, 16, 266, 4);
-      ctx.fill();
-      ctx.stroke();
-      // Safety spotter arms
-      ctx.fillStyle = '#F24E3E';
-      ctx.beginPath();
-      ctx.roundRect(-94, -144, 34, 10, 3);
-      ctx.roundRect(60, -144, 34, 10, 3);
-      ctx.fill();
-      ctx.stroke();
-    }
-
-    const squatScaleY = isSquat ? lerp(1, 0.81, easedPhase) : isTired ? 0.94 : 1;
-    const squatScaleX = isSquat ? lerp(1, 1.09, easedPhase) : 1;
-    const curlLean = isCurls ? -easedPhase * weightRatio * 0.045 : 0;
-    const curlBob = isCurls && isShirtless ? -Math.sin(easedPhase * Math.PI) * 5.5 : 0;
-    const bounceY = isCeleb ? -Math.abs(Math.sin(time * 9)) * 18 : curlBob;
-    const tilt = isTired
-      ? Math.sin(time * 4) * 0.036
-      : isFlex
-      ? Math.sin(time * 3) * 0.02
-      : isCurls
-      ? curlLean
-      : Math.sin(time * 2) * 0.008;
-
-    const curlSwell = isCurls && isShirtless ? easedPhase * 0.032 : 0;
-    const totalScaleX =
-      state.squashX * breathScaleX * squatScaleX * (1 + pumpSwell + microWidth + curlSwell);
-    const totalScaleY = state.squashY * breathScaleY * squatScaleY;
-
-    ctx.save();
-    ctx.translate(0, bounceY);
-    ctx.rotate(tilt);
-    const dims = drawMorphCharacter(ctx, morph.layers, targetH, totalScaleX, totalScaleY, 0);
-    drawEffortFlushAndSweat(ctx, dims.h, state.flush, state.sweat, time);
-    if (state.muscleGlow) {
-      drawMusclePumpGlow(ctx, state.muscleGlow.group, state.muscleGlow.intensity, dims.h, overall);
-    }
-    drawOverlayAccessories(ctx, morph.primaryKey, dims.h, state);
-    ctx.restore();
-
-    // Realistic twin hex dumbbells with knurled handles & gripping hands when curling shirtless!
-    if (isCurls && isShirtless) {
-      const dbY = lerp(-102, -186, easeOutCubic(posePhase)) + curlBob;
-      const handX = lerp(52, 86, overallGrowth);
-      for (const side of [-1, 1]) {
-        const altPhase = side === 1 ? posePhase : clamp(posePhase * 0.94 + 0.04, 0, 1);
-        const sideY = lerp(-102, -186, easeOutCubic(altPhase)) + curlBob;
-        ctx.save();
-        ctx.translate(side * handX, sideY);
-        ctx.rotate(side * lerp(-0.12, 0.28, easeOutCubic(altPhase)));
-        ctx.fillStyle = '#CBD5E1';
-        ctx.strokeStyle = INK;
-        ctx.lineWidth = 2.6;
-        ctx.beginPath();
-        ctx.roundRect(-18, -4, 36, 8, 3);
-        ctx.fill();
-        ctx.stroke();
-        const pw = lerp(9, 14, weightRatio);
-        const ph = lerp(22, 36, weightRatio);
-        ctx.fillStyle = weightRatio >= 0.6 ? '#E5A100' : '#F24E3E';
-        ctx.beginPath();
-        ctx.roundRect(-20 - pw / 2, -ph / 2, pw, ph, 4);
-        ctx.roundRect(20 - pw / 2, -ph / 2, pw, ph, 4);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = 'rgba(255,255,255,0.28)';
-        ctx.fillRect(-20 - pw / 2 + 2, -ph / 2 + 4, 3, ph - 8);
-        ctx.fillRect(20 - pw / 2 + 2, -ph / 2 + 4, 3, ph - 8);
-        drawGripHand(ctx, 0, 0, 0, 0.88);
-        ctx.restore();
-      }
-      if (easedPhase > 0.72) {
-        drawSparkle(ctx, -handX, dbY - 22, 9, '#FFE066');
-        drawSparkle(ctx, handX, dbY - 22, 9, '#FFE066');
-      }
-    }
-
-    // Loaded Olympic barbell with padded collar & gripping hands for Power Squats!
-    if (isSquat) {
-      const barY = lerp(-236, -184, easeOutCubic(posePhase)) + breath * 1.5;
-      const barAng = shakeAmount * Math.sin(time * 38) * 0.04;
-      drawBarbell(ctx, 0, barY, 150, barAng, weightRatio);
-      // Black foam neck pad centered on shoulders
-      ctx.fillStyle = '#1E293B';
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.roundRect(-22, barY - 6, 44, 12, 5);
-      ctx.fill();
-      ctx.stroke();
-      drawGripHand(ctx, -62, barY, barAng, 0.96);
-      drawGripHand(ctx, 62, barY, barAng, 0.96);
-      if (driveEnergy > 0.6) {
-        drawTensionLines(ctx, 0, barY - 20, 0, -1, 3, driveEnergy * 0.85, '#FFE066');
-      }
-    }
-
-    // Subtle sparkle on morph transitions or big flexes
-    if (isFlex || isCeleb || megaPump) {
-      const spPulse = 0.85 + Math.sin(time * 10) * 0.25;
-      drawSparkle(ctx, -96, -238, 12 * spPulse, '#FFE066');
-      drawSparkle(ctx, 98, -248, 14 * spPulse, '#FFFDF5');
-      if (overall >= 58 || megaPump) {
-        drawSparkle(ctx, -78, -165, 9 * spPulse, '#FFE066');
-        drawSparkle(ctx, 84, -172, 10 * spPulse, '#FFE066');
-      }
-    }
-
-    if (isTired) {
-      for (let i = 0; i < 3; i++) {
-        const a = time * 4 + (i * Math.PI * 2) / 3;
-        drawSparkle(ctx, Math.cos(a) * 34, -targetH - 4 + Math.sin(a) * 9, 7, '#FFE066');
-      }
-    }
+  switch (pose) {
+    case 'bench':
+      drawBenchPress(ctx, m, state, posePhase, hasWrap);
+      break;
+    case 'db_bench':
+      drawDumbbellBench(ctx, m, state, posePhase, hasWrap);
+      break;
+    case 'squat':
+      drawSquat(ctx, m, state, posePhase, hasWrap);
+      break;
+    case 'curls':
+      drawCurls(ctx, m, state, posePhase, hasWrap);
+      break;
+    case 'cable_push':
+      drawCablePushdown(ctx, m, state, posePhase, hasWrap);
+      break;
+    case 'pec_fly':
+      drawPecFly(ctx, m, state, posePhase, hasWrap);
+      break;
+    case 'ohp':
+      drawOverheadPress(ctx, m, state, posePhase, hasWrap);
+      break;
+    case 'lat_pulldown':
+      drawLatPulldown(ctx, m, state, posePhase, hasWrap);
+      break;
+    case 'leg_press':
+      drawLegPress(ctx, m, state, posePhase, hasWrap);
+      break;
+    case 'leg_ext':
+      drawLegExtension(ctx, m, state, posePhase, hasWrap);
+      break;
+    case 'calf_raise':
+      drawCalfRaise(ctx, m, state, posePhase, hasWrap);
+      break;
+    case 'hanging_raise':
+      drawHangingRaise(ctx, m, state, posePhase, hasWrap);
+      break;
+    case 'abs':
+      drawCrunchAbs(ctx, m, state, posePhase, hasWrap);
+      break;
+    case 'treadmill':
+      drawTreadmill(ctx, m, state, posePhase, hasWrap);
+      break;
+    default:
+      drawStandingPose(ctx, m, state, hasWrap);
+      break;
   }
 
-  // Hit flash ring on Perfect rep!
+  // Crisp gold impact ring on Perfect reps!
   if (state.repFlash && state.repFlash > 0.02) {
     ctx.strokeStyle = `rgba(255, 224, 102, ${state.repFlash})`;
     ctx.lineWidth = 6 * state.repFlash;
     ctx.beginPath();
     ctx.ellipse(
       0,
-      -155,
-      114 + (1 - state.repFlash) * 42,
-      162 + (1 - state.repFlash) * 42,
+      -145,
+      118 + (1 - state.repFlash) * 44,
+      154 + (1 - state.repFlash) * 44,
       0,
       0,
       Math.PI * 2
